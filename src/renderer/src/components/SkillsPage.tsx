@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
-  ArrowLeft,
   Check,
   FolderSearch,
   Plus,
@@ -29,13 +28,12 @@ function cleanDisplaySkillDescription(skill: Skill): string {
 }
 
 export function SkillsPage(): React.JSX.Element {
-  const { skills, saveSkill, deleteSkill, importSkillsPayload, setActiveView } = useAppStore(
+  const { skills, saveSkill, deleteSkill, importSkillsPayload } = useAppStore(
     useShallow((s) => ({
       skills: s.skills,
       saveSkill: s.saveSkill,
       deleteSkill: s.deleteSkill,
-      importSkillsPayload: s.importSkillsPayload,
-      setActiveView: s.setActiveView
+      importSkillsPayload: s.importSkillsPayload
     }))
   )
   const [selectedId, setSelectedId] = useState<string>(skills[0]?.id ?? '')
@@ -161,7 +159,7 @@ export function SkillsPage(): React.JSX.Element {
                 onClick={() => setSelectedId(skill.id)}
                 className={`group flex cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2.5 transition ${
                   active
-                    ? 'bg-[#007AFF]/12 text-[#007AFF] ring-1 ring-[#007AFF]/25 dark:bg-[#0A84FF]/20 dark:text-[#64D2FF] dark:ring-[#0A84FF]/35'
+                    ? 'bg-white text-[#111113] shadow-sm ring-1 ring-black/[0.07] dark:bg-white/[0.1] dark:text-[#F4F4F6] dark:ring-white/[0.1]'
                     : 'text-[#3A3A3C] hover:bg-black/[0.045] dark:text-[#E5E5EA] dark:hover:bg-white/[0.06]'
                 }`}
               >
@@ -211,17 +209,6 @@ export function SkillsPage(): React.JSX.Element {
               </div>
             )
           })}
-        </div>
-
-        <div className="border-t border-black/[0.06] p-3 dark:border-white/[0.07]">
-          <button
-            type="button"
-            onClick={() => setActiveView('chat')}
-            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-black/[0.08] bg-white/60 px-3 py-2 text-xs font-medium text-[#3A3A3C] transition hover:bg-white/95 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-[#E5E5EA] dark:hover:bg-white/[0.12]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            返回对话界面
-          </button>
         </div>
       </aside>
 

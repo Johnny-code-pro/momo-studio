@@ -21,7 +21,6 @@ import {
 } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { useAppStore } from '../../../store/useAppStore'
-import { ConfirmDialog } from './ConfirmDialog'
 
 interface CommandItem {
   id: string
@@ -265,12 +264,12 @@ function CommandPaletteBody(): React.JSX.Element {
         className="apple-glass-modal w-full max-w-xl overflow-hidden rounded-[22px]"
       >
         <div className="flex items-center gap-3 border-b border-black/[0.06] px-4 py-3.5 dark:border-white/[0.08]">
-          <Search className="h-4.5 w-4.5 text-[#007AFF] dark:text-[#0A84FF]" />
+          <Search className="h-4.5 w-4.5 text-zinc-500 dark:text-zinc-400" />
           <input
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Spotlight · 搜索助手、话题、功能或切换权限模式..."
+            placeholder="搜索助手、对话、功能或权限..."
             className="flex-1 bg-transparent text-[14.5px] text-zinc-900 placeholder-zinc-400 focus:outline-none dark:text-zinc-100 select-text"
           />
           <kbd className="rounded-md border border-black/[0.08] bg-white/70 px-1.5 py-0.5 font-mono text-[10.5px] text-zinc-400 dark:border-white/10 dark:bg-white/[0.08]">
@@ -278,54 +277,69 @@ function CommandPaletteBody(): React.JSX.Element {
           </kbd>
         </div>
 
-        <div className="max-h-96 overflow-y-auto p-2">
-          {filtered.length === 0 ? (
-            <div className="py-10 text-center text-xs text-zinc-400">没有匹配的结果</div>
-          ) : (
-            filtered.map((item) => (
+        {confirmFullAutoOpen ? (
+          <div className="space-y-4 p-5">
+            <div className="rounded-xl border border-amber-300/60 bg-amber-50/85 p-3.5 text-[13px] leading-relaxed text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/35 dark:text-amber-200">
+              <div className="font-semibold">确认切换到全自动模式？</div>
+              <p className="mt-1 opacity-90">
+                开启后，助手将自动读写跨目录文件、生成文档并运行常规命令，仅拦截极端系统破坏指令。
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
               <button
-                key={item.id}
                 type="button"
-                onClick={item.onSelect}
-                className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition hover:bg-[#007AFF]/[0.09] dark:hover:bg-white/[0.08]"
+                onClick={() => setConfirmFullAutoOpen(false)}
+                className="h-9 min-w-[76px] rounded-xl border border-black/[0.08] px-3.5 text-[13px] font-medium text-zinc-700 transition hover:bg-black/[0.04] dark:border-white/10 dark:text-zinc-200 dark:hover:bg-white/[0.06]"
               >
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-black/[0.045] dark:bg-white/[0.08]">
-                    {item.icon}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="truncate text-[13.5px] font-medium text-zinc-800 dark:text-zinc-100">
-                      {item.title}
-                    </div>
-                    {item.subtitle && (
-                      <div className="truncate text-[11.5px] text-zinc-400">{item.subtitle}</div>
-                    )}
-                  </div>
-                </div>
-                <span className="shrink-0 rounded-md bg-black/[0.045] px-2 py-0.5 text-[10.5px] text-zinc-500 dark:bg-white/[0.07] dark:text-zinc-400">
-                  {item.group}
-                </span>
+                返回
               </button>
-            ))
-          )}
-        </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmFullAutoOpen(false)
+                  setCommandPaletteOpen(false)
+                  void setPermissionMode('full-auto')
+                }}
+                className="h-9 min-w-[104px] rounded-xl bg-red-600 px-4 text-[13px] font-medium text-white transition hover:bg-red-700"
+              >
+                开启全自动
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="max-h-96 overflow-y-auto p-2">
+            {filtered.length === 0 ? (
+              <div className="py-10 text-center text-xs text-zinc-400">没有匹配的结果</div>
+            ) : (
+              filtered.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={item.onSelect}
+                  className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition hover:bg-black/[0.045] dark:hover:bg-white/[0.07]"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-black/[0.045] dark:bg-white/[0.08]">
+                      {item.icon}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="truncate text-[13.5px] font-medium text-zinc-800 dark:text-zinc-100">
+                        {item.title}
+                      </div>
+                      {item.subtitle && (
+                        <div className="truncate text-[11.5px] text-zinc-400">{item.subtitle}</div>
+                      )}
+                    </div>
+                  </div>
+                  <span className="shrink-0 rounded-md bg-black/[0.045] px-2 py-0.5 text-[10.5px] text-zinc-500 dark:bg-white/[0.07] dark:text-zinc-400">
+                    {item.group}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        )}
       </div>
-
-      <ConfirmDialog
-        open={confirmFullAutoOpen}
-        title="确认切换到全自动模式"
-        description={
-          '开启「全自动模式」后，AI 助手将在不逐次弹窗确认的情况下自动读写跨目录文件、生成文档并执行常规命令（仅拦截极端系统破坏指令）。确认开启吗？'
-        }
-        confirmLabel="确认开启全自动"
-        danger
-        onConfirm={() => {
-          setConfirmFullAutoOpen(false)
-          setCommandPaletteOpen(false)
-          void setPermissionMode('full-auto')
-        }}
-        onCancel={() => setConfirmFullAutoOpen(false)}
-      />
     </div>
   )
 }

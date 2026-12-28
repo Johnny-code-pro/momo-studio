@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
   AlertCircle,
-  ArrowLeft,
   Check,
   FolderOpen,
   Info,
@@ -78,16 +77,14 @@ export function McpPage(): React.JSX.Element {
     systemPaths,
     saveMcpServer,
     deleteMcpServer,
-    refreshMcpServers,
-    setActiveView
+    refreshMcpServers
   } = useAppStore(
     useShallow((s) => ({
       mcpServers: s.mcpServers,
       systemPaths: s.systemPaths,
       saveMcpServer: s.saveMcpServer,
       deleteMcpServer: s.deleteMcpServer,
-      refreshMcpServers: s.refreshMcpServers,
-      setActiveView: s.setActiveView
+      refreshMcpServers: s.refreshMcpServers
     }))
   )
   const [selectedId, setSelectedId] = useState<string>(mcpServers[0]?.id ?? '')
@@ -322,11 +319,11 @@ export function McpPage(): React.JSX.Element {
               const isHealthy = s.enabled && toolCount > 0 && s.lastStatus !== 'error'
               const isFailed = s.enabled && s.lastStatus === 'error'
               const dotClass = !s.enabled
-                ? 'bg-slate-300 dark:bg-slate-600'
+                ? 'bg-zinc-300 dark:bg-zinc-600'
                 : isFailed
                   ? 'bg-red-500'
                   : isHealthy
-                    ? 'bg-emerald-500'
+                    ? 'bg-zinc-500 dark:bg-zinc-400'
                     : 'bg-amber-400'
               const statusTitle = !s.enabled
                 ? '已禁用'
@@ -341,7 +338,7 @@ export function McpPage(): React.JSX.Element {
                   onClick={() => setSelectedId(s.id)}
                   className={`group flex cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2.5 transition ${
                     active
-                      ? 'bg-[#007AFF]/12 text-[#007AFF] ring-1 ring-[#007AFF]/25 dark:bg-[#0A84FF]/20 dark:text-[#64D2FF] dark:ring-[#0A84FF]/35'
+                      ? 'bg-white text-[#111113] shadow-sm ring-1 ring-black/[0.07] dark:bg-white/[0.1] dark:text-[#F4F4F6] dark:ring-white/[0.1]'
                       : 'text-[#3A3A3C] hover:bg-black/[0.045] dark:text-[#E5E5EA] dark:hover:bg-white/[0.06]'
                   }`}
                 >
@@ -377,17 +374,6 @@ export function McpPage(): React.JSX.Element {
               )
             })
           )}
-        </div>
-
-        <div className="border-t border-black/[0.06] p-3 dark:border-white/[0.07]">
-          <button
-            type="button"
-            onClick={() => setActiveView('chat')}
-            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-black/[0.08] bg-white/60 px-3 py-2 text-xs font-medium text-[#3A3A3C] transition hover:bg-white/95 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-[#E5E5EA] dark:hover:bg-white/[0.12]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            返回对话界面
-          </button>
         </div>
       </aside>
 

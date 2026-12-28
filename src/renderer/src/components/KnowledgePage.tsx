@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
   AlertCircle,
-  ArrowLeft,
   BookOpen,
   Check,
   FileText,
@@ -12,7 +11,6 @@ import {
   Plus,
   Save,
   SlidersHorizontal,
-  Sparkles,
   Trash2,
   Upload
 } from 'lucide-react'
@@ -33,8 +31,7 @@ export function KnowledgePage(): React.JSX.Element {
     deleteKnowledgeBase,
     importFilesToKB,
     importUrlToKB,
-    deleteFileFromKB,
-    setActiveView
+    deleteFileFromKB
   } = useAppStore(
     useShallow((s) => ({
       providers: s.providers,
@@ -48,8 +45,7 @@ export function KnowledgePage(): React.JSX.Element {
       deleteKnowledgeBase: s.deleteKnowledgeBase,
       importFilesToKB: s.importFilesToKB,
       importUrlToKB: s.importUrlToKB,
-      deleteFileFromKB: s.deleteFileFromKB,
-      setActiveView: s.setActiveView
+      deleteFileFromKB: s.deleteFileFromKB
     }))
   )
 
@@ -262,17 +258,6 @@ export function KnowledgePage(): React.JSX.Element {
             })
           )}
         </div>
-
-        <div className="border-t border-black/[0.06] p-3 dark:border-white/[0.07]">
-          <button
-            type="button"
-            onClick={() => setActiveView('chat')}
-            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-black/[0.08] bg-white/60 px-3 py-2 text-xs font-medium text-[#3A3A3C] transition hover:bg-white/95 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-[#E5E5EA] dark:hover:bg-white/[0.12]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            返回对话界面
-          </button>
-        </div>
       </aside>
 
       {/* 右侧 Embedding 配置与文件管理 */}
@@ -281,37 +266,20 @@ export function KnowledgePage(): React.JSX.Element {
           {/* Embedding 向量配置卡片 */}
           <section className="apple-glass-card rounded-2xl p-5 space-y-4">
             <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-2.5">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#007AFF]/12 text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]">
-                  <Sparkles className="h-5 w-5" />
-                </div>
-                <div>
-                  <h2 className="text-[15px] font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">
-                    Embedding 向量模型配置（全局）
-                  </h2>
-                  <p className="mt-0.5 text-xs leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
-                    复用主进程 OpenAI 兼容接口调{' '}
-                    <code className="rounded-md bg-black/[0.05] px-1.5 py-0.5 font-mono text-[11px] text-[#007AFF] dark:bg-white/[0.08] dark:text-[#64D2FF]">
-                      {'{baseURL}/embeddings'}
-                    </code>
-                    ；若未配置或无免费额度，导入与检索将自动降级为内置纯本地 BM25 关键词检索。
-                  </p>
-                </div>
+              <div>
+                <h2 className="text-[15px] font-semibold tracking-tight text-[#111113] dark:text-[#F4F4F6]">
+                  向量模型
+                </h2>
+                <p className="mt-0.5 text-xs text-[#6E6E73] dark:text-[#98989D]">
+                  未配置时自动使用本地关键词检索
+                </p>
               </div>
-              <span
-                className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                  embProviderConfigured
-                    ? 'bg-emerald-500/12 text-emerald-700 ring-1 ring-emerald-500/20 dark:text-emerald-300'
-                    : 'bg-amber-500/12 text-amber-700 ring-1 ring-amber-500/20 dark:text-amber-300'
-                }`}
-              >
-                {embProviderConfigured ? (
-                  <Check className="h-3 w-3" />
-                ) : (
+              {!embProviderConfigured && (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/12 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 ring-1 ring-amber-500/20 dark:text-amber-300">
                   <AlertCircle className="h-3 w-3" />
-                )}
-                {embProviderConfigured ? '向量接口已就绪' : '当前走本地 BM25 兜底'}
-              </span>
+                  本地关键词降级
+                </span>
+              )}
             </div>
 
             <div className="grid grid-cols-12 gap-3">
@@ -587,39 +555,46 @@ export function KnowledgePage(): React.JSX.Element {
                   {currentFiles.map((file) => (
                     <div
                       key={file.id}
-                      className="flex items-start justify-between gap-3 px-4 py-3 text-xs transition hover:bg-white/55 dark:hover:bg-white/[0.04]"
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => {
+                        if (file.filePath && !/^https?:\/\//i.test(file.filePath)) {
+                          void window.api.openLocalPath(file.filePath)
+                        } else if (file.filePath && /^https?:\/\//i.test(file.filePath)) {
+                          void window.api.openExternalUrl(file.filePath)
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          if (file.filePath && !/^https?:\/\//i.test(file.filePath)) {
+                            void window.api.openLocalPath(file.filePath)
+                          } else if (file.filePath && /^https?:\/\//i.test(file.filePath)) {
+                            void window.api.openExternalUrl(file.filePath)
+                          }
+                        }
+                      }}
+                      className="flex cursor-pointer items-start justify-between gap-3 px-4 py-3 text-xs transition hover:bg-black/[0.025] dark:hover:bg-white/[0.04]"
                     >
                       <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#007AFF]/10 text-[#007AFF] dark:bg-[#0A84FF]/18 dark:text-[#64D2FF]">
+                        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-black/[0.045] text-zinc-600 dark:bg-white/[0.07] dark:text-zinc-300">
                           <FileText className="h-4 w-4" />
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="truncate font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                            <span className="truncate font-semibold text-[#111113] dark:text-[#F4F4F6]">
                               {file.fileName}
                             </span>
-                            <span
-                              className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-medium ${
-                                file.status === 'parsing'
-                                  ? 'bg-[#007AFF]/12 text-[#007AFF] dark:text-[#64D2FF]'
-                                  : file.status === 'ready'
-                                    ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-                                    : file.status === 'keyword-only'
-                                      ? 'bg-[#007AFF]/10 text-[#007AFF] dark:text-[#64D2FF]'
-                                      : 'bg-red-500/12 text-red-700 dark:text-red-300'
-                              }`}
-                            >
-                              {file.status === 'parsing'
-                                ? '解析中...'
-                                : file.status === 'ready'
-                                  ? '向量已就绪'
-                                  : file.status === 'keyword-only'
-                                    ? 'BM25 关键词就绪'
-                                    : '导入失败'}
-                            </span>
-                            {file.status !== 'error' && file.status !== 'parsing' && (
+                            {file.status === 'error' ? (
+                              <span className="shrink-0 rounded-full bg-red-500/12 px-2 py-0.5 text-[10.5px] font-medium text-red-700 dark:text-red-300">
+                                导入失败
+                              </span>
+                            ) : file.status === 'parsing' ? (
+                              <span className="shrink-0 text-[11px] text-zinc-500">解析中...</span>
+                            ) : (
                               <span className="text-[11px] text-[#86868B]">
-                                {file.chunkCount} 个切片
+                                {file.chunkCount} 片段
+                                {file.status === 'keyword-only' ? ' · 关键词索引' : ''}
                               </span>
                             )}
                           </div>
@@ -639,9 +614,12 @@ export function KnowledgePage(): React.JSX.Element {
 
                       <button
                         type="button"
-                        onClick={() => void deleteFileFromKB(file.id)}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          void deleteFileFromKB(file.id)
+                        }}
                         className="shrink-0 rounded-lg p-1.5 text-[#86868B] transition hover:bg-red-500/10 hover:text-[#FF3B30]"
-                        title="删除该文件及其切片"
+                        title="删除文件"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>

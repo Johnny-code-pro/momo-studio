@@ -170,12 +170,12 @@ function ToolEventItem({ record }: { record: ToolCallRecord }): React.JSX.Elemen
           </div>
 
           <span
-            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
-              record.status === 'running'
-                ? 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300'
-                : record.status === 'done'
-                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
-                  : 'bg-red-50 text-red-600 dark:bg-red-500/20 dark:text-red-300'
+            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+              record.status === 'error'
+                ? 'bg-red-50 text-red-600 dark:bg-red-500/20 dark:text-red-300'
+                : record.status === 'running'
+                  ? 'text-zinc-600 dark:text-zinc-300'
+                  : 'text-zinc-400 dark:text-zinc-500'
             }`}
           >
             {record.status === 'running' ? (
@@ -252,20 +252,22 @@ function ToolEventItem({ record }: { record: ToolCallRecord }): React.JSX.Elemen
       {record.screenshotDataUrl && (
         <div className="mt-2 overflow-hidden rounded-xl border border-black/[0.08] bg-white p-2 dark:border-white/[0.1] dark:bg-[#19191D]">
           <div className="mb-1.5 flex items-center justify-between px-1 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-            <span>内置浏览器视觉验收截图</span>
+            <span>页面截图</span>
             <button
               type="button"
               onClick={() => void window.api.toggleBrowserWindow(true)}
               className="text-zinc-700 underline underline-offset-2 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white"
             >
-              打开实时窗口
+              打开浏览器窗口
             </button>
           </div>
-          <img
-            src={record.screenshotDataUrl}
-            alt="内置浏览器截图"
-            className="max-h-64 w-full rounded-lg border border-black/[0.06] object-contain bg-zinc-50 dark:border-white/[0.06] dark:bg-black/40"
-          />
+          <div className="aspect-video w-full overflow-hidden rounded-lg border border-black/[0.06] bg-zinc-100 dark:border-white/[0.06] dark:bg-black/40">
+            <img
+              src={record.screenshotDataUrl}
+              alt="页面截图"
+              className="h-full w-full object-contain"
+            />
+          </div>
         </div>
       )}
 

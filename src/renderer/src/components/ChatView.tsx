@@ -376,7 +376,9 @@ const MessageBubble = React.memo(function MessageBubble({
                     key={att.id}
                     src={att.dataUrl}
                     alt={att.name}
-                    className="h-28 w-28 rounded-xl border border-zinc-200 object-cover dark:border-white/10"
+                    width={112}
+                    height={112}
+                    className="h-28 w-28 rounded-xl border border-zinc-200 bg-zinc-100 object-cover dark:border-white/10 dark:bg-white/[0.05]"
                   />
                 ) : (
                   <div
@@ -1708,10 +1710,7 @@ export function ChatView(): React.JSX.Element {
                     assistantsExpanded ? '' : '-rotate-90'
                   }`}
                 />
-                <span>我的助手</span>
-                <span className="rounded-full bg-black/[0.06] px-1.5 py-0.2 font-mono text-[10.5px] text-[#515154] dark:bg-white/[0.1] dark:text-[#AEAEB2]">
-                  {assistants.length}
-                </span>
+                <span>助手</span>
               </button>
 
               <div className="flex items-center gap-1">
@@ -1744,17 +1743,13 @@ export function ChatView(): React.JSX.Element {
                     <div
                       key={asst.id}
                       onClick={() => void selectAssistant(asst.id)}
-                      className={`group relative flex cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2 transition ${
+                      className={`group flex cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2 transition ${
                         active
                           ? 'bg-white text-[#111113] shadow-[0_1px_2px_rgba(17,17,19,0.06)] ring-1 ring-black/[0.07] dark:bg-white/[0.09] dark:text-[#F4F4F6] dark:ring-white/[0.1]'
                           : 'text-[#52525B] hover:bg-black/[0.035] dark:text-[#9A9AA3] dark:hover:bg-white/[0.05]'
                       }`}
                     >
-                      {active && (
-                        <span className="absolute bottom-2 left-0.5 top-2 w-[2.5px] rounded-full bg-[#111113] dark:bg-[#F4F4F6]" />
-                      )}
-
-                      <div className="flex min-w-0 flex-1 items-center gap-2.5 pl-1">
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
                         <span
                           className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] text-[15px] transition ${
                             active
@@ -1771,13 +1766,13 @@ export function ChatView(): React.JSX.Element {
                             </span>
                             {asst.toolsEnabled && (
                               <Wrench
-                                className="h-3 w-3 shrink-0 text-emerald-600/80 dark:text-emerald-400/80"
+                                className="h-3 w-3 shrink-0 text-zinc-400 dark:text-zinc-500"
                                 aria-label="已开启本地执行"
                               />
                             )}
                             {asst.kbEnabled && (asst.kbIds?.length ?? 0) > 0 && (
                               <BookOpen
-                                className="h-3 w-3 shrink-0 text-[#007AFF]/80 dark:text-[#64D2FF]/80"
+                                className="h-3 w-3 shrink-0 text-zinc-400 dark:text-zinc-500"
                                 aria-label="已绑定知识库"
                               />
                             )}
@@ -1788,7 +1783,7 @@ export function ChatView(): React.JSX.Element {
                         </div>
                       </div>
 
-                      <span className="shrink-0 rounded-md bg-black/[0.045] px-1.5 py-0.5 font-mono text-[10.5px] text-[#6E6E73] group-hover:hidden dark:bg-white/[0.08] dark:text-[#98989D]">
+                      <span className="shrink-0 font-mono text-[11px] text-[#86868B] group-hover:hidden dark:text-[#8E8E93]">
                         {count}
                       </span>
 
@@ -1825,10 +1820,10 @@ export function ChatView(): React.JSX.Element {
                   <button
                     type="button"
                     onClick={() => setAssistantsExpanded(true)}
-                    className="flex w-full items-center justify-between gap-2 rounded-xl bg-white/85 px-2.5 py-2 text-left shadow-sm ring-1 ring-[#007AFF]/18 transition hover:bg-white dark:bg-white/[0.1] dark:ring-[#0A84FF]/28"
+                    className="flex w-full items-center justify-between gap-2 rounded-xl bg-white/85 px-2.5 py-2 text-left shadow-sm ring-1 ring-black/[0.07] transition hover:bg-white dark:bg-white/[0.08] dark:ring-white/[0.1]"
                   >
                     <div className="flex min-w-0 items-center gap-2">
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#007AFF]/12 text-[14px] dark:bg-[#0A84FF]/22">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#111113] text-[13px] text-white dark:bg-[#F4F4F6] dark:text-[#09090B]">
                         {currentAssistant.avatar?.trim() || currentAssistant.name.slice(0, 1)}
                       </span>
                       <div className="min-w-0">
@@ -1840,8 +1835,8 @@ export function ChatView(): React.JSX.Element {
                         </div>
                       </div>
                     </div>
-                    <span className="shrink-0 text-[11px] font-medium text-[#007AFF] dark:text-[#64D2FF]">
-                      切换
+                    <span className="shrink-0 text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
+                      切换助手
                     </span>
                   </button>
                 </div>
@@ -1853,16 +1848,9 @@ export function ChatView(): React.JSX.Element {
           <div className="flex min-h-0 flex-1 flex-col bg-black/[0.015] dark:bg-black/[0.12]">
             <div className="shrink-0 px-3.5 pb-2 pt-3">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <span className="shrink-0 text-[11.5px] font-semibold tracking-wide text-[#6E6E73] dark:text-[#98989D]">
-                    对话列表
-                  </span>
-                  {currentAssistant && (
-                    <span className="truncate rounded-full bg-black/[0.05] px-2 py-0.5 text-[11px] font-medium text-[#515154] dark:bg-white/[0.08] dark:text-[#AEAEB2]">
-                      {currentAssistant.name}
-                    </span>
-                  )}
-                </div>
+                <span className="shrink-0 text-[11.5px] font-semibold tracking-wide text-[#6E6E73] dark:text-[#98989D]">
+                  对话
+                </span>
                 <button
                   type="button"
                   onClick={() => void createTopic()}
@@ -1870,7 +1858,7 @@ export function ChatView(): React.JSX.Element {
                   title="在当前助手下新建对话"
                 >
                   <MessageSquarePlus className="h-3.5 w-3.5" />
-                  <span>新对话</span>
+                  <span>新建对话</span>
                 </button>
               </div>
 
@@ -1904,9 +1892,9 @@ export function ChatView(): React.JSX.Element {
                       <button
                         type="button"
                         onClick={() => setSidebarSearch('')}
-                        className="text-[#007AFF] hover:underline dark:text-[#64D2FF]"
+                        className="text-zinc-700 underline underline-offset-2 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white"
                       >
-                        清空筛选条件
+                        清空筛选
                       </button>
                     </div>
                   ) : (
@@ -1919,11 +1907,10 @@ export function ChatView(): React.JSX.Element {
                     <div className="flex items-center justify-between px-2.5 pb-1 pt-0.5 text-[11px] font-semibold tracking-wide text-[#86868B] dark:text-[#8E8E93]">
                       <span className="inline-flex items-center gap-1">
                         {group.key === 'pinned' && (
-                          <Pin className="h-3 w-3 text-[#007AFF] dark:text-[#64D2FF]" />
+                          <Pin className="h-3 w-3 text-zinc-500 dark:text-zinc-400" />
                         )}
                         {group.label}
                       </span>
-                      <span className="font-mono text-[10px] opacity-75">{group.topics.length}</span>
                     </div>
 
                     <div className="space-y-0.5">
@@ -1937,16 +1924,12 @@ export function ChatView(): React.JSX.Element {
                             onClick={() => {
                               if (!isRenaming) void selectTopic(topic.id)
                             }}
-                            className={`group relative flex cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2 transition ${
+                            className={`group flex cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2 transition ${
                               active
                                 ? 'bg-white/92 font-medium text-[#1D1D1F] shadow-sm ring-1 ring-black/[0.06] dark:bg-white/[0.12] dark:text-white dark:ring-white/[0.1]'
                                 : 'text-[#3A3A3C] hover:bg-white/60 dark:text-[#AEAEB2] dark:hover:bg-white/[0.06]'
                             }`}
                           >
-                            {active && (
-                              <span className="absolute bottom-2 left-0.5 top-2 w-[2.5px] rounded-full bg-[#111113] dark:bg-[#F4F4F6]" />
-                            )}
-
                             {isRenaming ? (
                               <input
                                 autoFocus
@@ -2127,11 +2110,11 @@ export function ChatView(): React.JSX.Element {
               <button
                 type="button"
                 onClick={() => void handleExport()}
-                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-white/[0.08]"
+                className="inline-flex h-8 min-w-[72px] items-center justify-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-white/[0.08]"
                 title="导出对话"
               >
-                <Download className="h-4 w-4" />
-                {exportTip || '导出'}
+                <Download className="h-4 w-4 shrink-0" />
+                <span>{exportTip || '导出'}</span>
               </button>
             )}
 
@@ -2139,10 +2122,10 @@ export function ChatView(): React.JSX.Element {
               <button
                 type="button"
                 onClick={() => openAssistantModal(currentAssistant.id)}
-                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-white/[0.08]"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-white/[0.08]"
               >
                 <Settings2 className="h-4 w-4" />
-                <span>配置</span>
+                <span>编辑助手</span>
               </button>
             )}
           </div>

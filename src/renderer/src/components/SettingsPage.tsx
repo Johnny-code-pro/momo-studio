@@ -83,8 +83,7 @@ export function SettingsPage(): React.JSX.Element {
     restoreBackupJson,
     checkForUpdates,
     downloadUpdate,
-    installUpdateNow,
-    setActiveView
+    installUpdateNow
   } = useAppStore(
     useShallow((s) => ({
       providers: s.providers,
@@ -111,8 +110,7 @@ export function SettingsPage(): React.JSX.Element {
       restoreBackupJson: s.restoreBackupJson,
       checkForUpdates: s.checkForUpdates,
       downloadUpdate: s.downloadUpdate,
-      installUpdateNow: s.installUpdateNow,
-      setActiveView: s.setActiveView
+      installUpdateNow: s.installUpdateNow
     }))
   )
 
@@ -726,37 +724,24 @@ export function SettingsPage(): React.JSX.Element {
                               : 'OpenAI 兼容'}
                       </div>
                     </div>
-                    <span
-                      title={configured ? '已配置' : '未填 Key'}
-                      className={`h-2 w-2 shrink-0 rounded-full ${
-                        configured ? 'bg-emerald-500' : 'bg-black/20 dark:bg-white/20'
-                      }`}
-                    />
+                    {!configured && (
+                      <span
+                        title="未填写 API Key"
+                        className="h-2 w-2 shrink-0 rounded-full bg-amber-500"
+                      />
+                    )}
                   </button>
                 )
               })}
             </div>
           </>
         ) : (
-          <div className="flex-1 p-4 text-xs text-[#6E6E73] dark:text-[#98989D] space-y-2">
-            <div className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+          <div className="flex-1 p-4 text-xs text-[#6E6E73] dark:text-[#98989D]">
+            <div className="font-mono text-[11.5px] text-[#86868B]">
               MoMo Studio v{appVersion}
             </div>
-            <p className="leading-relaxed">
-              极简苹果毛玻璃设计 · 支持浅色/深色双外观、全局快捷键与基于 electron-updater 的一键更新。
-            </p>
           </div>
         )}
-
-        <div className="border-t border-black/[0.06] p-3 dark:border-white/[0.07]">
-          <button
-            type="button"
-            onClick={() => setActiveView('chat')}
-            className="w-full rounded-xl border border-black/[0.08] bg-white/60 px-3 py-2 text-xs font-medium text-[#3A3A3C] transition hover:bg-white/95 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-[#E5E5EA] dark:hover:bg-white/[0.12]"
-          >
-            ← 返回对话界面
-          </button>
-        </div>
       </aside>
 
       {/* 右侧内容区 */}
@@ -781,26 +766,23 @@ export function SettingsPage(): React.JSX.Element {
             <section className="apple-glass-card rounded-2xl p-6 space-y-4">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-300">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-black/[0.05] text-zinc-700 dark:bg-white/[0.08] dark:text-zinc-200">
                     <Cpu className="h-5 w-5" />
                   </div>
                   <div>
-                    <h2 className="text-[16px] font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">
-                      本机显卡与硬件算力监控
+                    <h2 className="text-[16px] font-semibold tracking-tight text-[#111113] dark:text-[#F4F4F6]">
+                      显卡与本地算力
                     </h2>
-                    <p className="text-xs text-[#6E6E73] dark:text-[#98989D]">
-                      实时探测本机独立显卡、可用显存、CUDA 加速与本地 Ollama GPU 推理状态。
-                    </p>
                   </div>
                 </div>
                 <button
                   type="button"
                   disabled={hwLoading}
                   onClick={() => void refreshHardware(true)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.08] bg-white/65 px-3 py-1.5 text-xs font-medium text-[#1D1D1F] transition hover:bg-white dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-[#F5F5F7]"
+                  className="inline-flex h-8 min-w-[84px] items-center justify-center gap-1.5 rounded-xl border border-black/[0.08] bg-white/75 px-3 text-xs font-medium text-[#111113] transition hover:bg-white disabled:opacity-60 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-[#F4F4F6]"
                 >
-                  <RefreshCw className={`h-3.5 w-3.5 ${hwLoading ? 'animate-spin' : ''}`} />
-                  刷新检测
+                  <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${hwLoading ? 'animate-spin' : ''}`} />
+                  <span>刷新检测</span>
                 </button>
               </div>
 
@@ -808,13 +790,12 @@ export function SettingsPage(): React.JSX.Element {
                 <div className="rounded-2xl border border-black/[0.06] bg-white/65 p-4 space-y-3 dark:border-white/[0.08] dark:bg-white/[0.04]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-                      <span className="text-[14.5px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                      <span className="text-[14.5px] font-semibold text-[#111113] dark:text-[#F4F4F6]">
                         {hwInfo.primaryGpu.name}
                       </span>
                       {hwInfo.primaryGpu.cudaAvailable && (
-                        <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300">
-                          CUDA / NVENC 就绪
+                        <span className="rounded-md bg-black/[0.05] px-2 py-0.5 font-mono text-[10.5px] font-medium text-zinc-600 dark:bg-white/[0.08] dark:text-zinc-300">
+                          CUDA / NVENC
                         </span>
                       )}
                     </div>

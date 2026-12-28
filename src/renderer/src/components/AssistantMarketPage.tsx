@@ -34,24 +34,19 @@ export function AssistantMarketPage(): React.JSX.Element {
 
   return (
     <div className="apple-glass-canvas flex h-full flex-col overflow-hidden">
-      <div className="apple-glass-header shrink-0 px-8 py-6">
+      <div className="apple-glass-header shrink-0 px-8 py-5">
         <div className="mx-auto flex max-w-5xl flex-col justify-between gap-4 md:flex-row md:items-center">
-          <div>
-            <h1 className="text-[22px] font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">
-              助手广场
-            </h1>
-            <p className="mt-1 text-[13.5px] text-[#6E6E73] dark:text-[#98989D]">
-              按场景挑选预设助手，一键添加即可直接使用
-            </p>
-          </div>
+          <h1 className="text-[20px] font-semibold tracking-tight text-[#111113] dark:text-[#F4F4F6]">
+            助手广场
+          </h1>
 
           <div className="relative w-full md:w-72">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#86868B]" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索场景，如 PPT、代码、论文..."
-              className="apple-input w-full rounded-xl py-2 pl-9 pr-3 text-[13.5px] text-[#1D1D1F] placeholder-[#86868B] dark:text-[#F5F5F7] dark:placeholder-[#8E8E93] select-text"
+              placeholder="搜索助手..."
+              className="apple-input h-9 w-full rounded-xl pl-9 pr-3 text-[13.5px] text-[#1D1D1F] placeholder-[#86868B] dark:text-[#F5F5F7] dark:placeholder-[#8E8E93] select-text"
             />
           </div>
         </div>
@@ -84,15 +79,24 @@ export function AssistantMarketPage(): React.JSX.Element {
             return (
               <div
                 key={tpl.id}
-                className="apple-glass-card flex flex-col justify-between rounded-2xl p-5 transition duration-200 hover:-translate-y-0.5 hover:shadow-lg"
+                role="button"
+                tabIndex={0}
+                onClick={() => void handleAdd(tpl)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    void handleAdd(tpl)
+                  }
+                }}
+                className="apple-glass-card group flex cursor-pointer flex-col justify-between rounded-2xl p-5 text-left transition duration-200 hover:-translate-y-0.5 hover:shadow-lg"
               >
                 <div>
                   <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#007AFF]/12 text-[15px] font-semibold text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-black/[0.05] text-[15px] font-semibold text-[#111113] dark:bg-white/[0.08] dark:text-[#F4F4F6]">
                       {tpl.name.slice(0, 1)}
                     </div>
                     <div className="min-w-0">
-                      <h3 className="truncate text-[15px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                      <h3 className="truncate text-[15px] font-semibold text-[#111113] dark:text-[#F4F4F6]">
                         {tpl.name}
                       </h3>
                       <span className="text-[12px] text-[#86868B] dark:text-[#98989D]">
@@ -108,22 +112,25 @@ export function AssistantMarketPage(): React.JSX.Element {
 
                 <button
                   type="button"
-                  onClick={() => void handleAdd(tpl)}
-                  className={`mt-5 flex w-full items-center justify-center gap-1.5 rounded-xl py-2 text-[13.5px] font-medium transition ${
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    void handleAdd(tpl)
+                  }}
+                  className={`mt-5 flex h-9 w-full items-center justify-center gap-1.5 rounded-xl text-[13px] font-medium transition ${
                     justAdded
-                      ? 'bg-emerald-500 text-white shadow-sm'
-                      : 'border border-black/[0.08] bg-white/70 text-[#1D1D1F] hover:border-transparent hover:bg-[#007AFF] hover:text-white dark:border-white/[0.1] dark:bg-white/[0.07] dark:text-[#F5F5F7] dark:hover:bg-[#0A84FF] dark:hover:text-white'
+                      ? 'bg-black/[0.07] text-zinc-700 dark:bg-white/[0.12] dark:text-zinc-200'
+                      : 'border border-black/[0.08] bg-white/75 text-[#111113] group-hover:border-transparent group-hover:bg-[#111113] group-hover:text-white dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-[#F4F4F6] dark:group-hover:bg-[#F4F4F6] dark:group-hover:text-[#09090B]'
                   }`}
                 >
                   {justAdded ? (
                     <>
                       <Check className="h-4 w-4" />
-                      已添加
+                      <span>已添加</span>
                     </>
                   ) : (
                     <>
                       <Plus className="h-4 w-4" />
-                      添加助手
+                      <span>添加助手</span>
                     </>
                   )}
                 </button>

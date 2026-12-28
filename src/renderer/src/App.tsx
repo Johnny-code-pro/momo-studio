@@ -16,7 +16,6 @@ import {
 } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { type AppView, useAppStore } from '../../store/useAppStore'
-import appIconUrl from './assets/app-icon.png'
 import glassBgDarkUrl from './assets/glass-bg-dark.jpg'
 import glassBgLightUrl from './assets/glass-bg-light.jpg'
 import { AssistantModal } from './components/AssistantModal'
@@ -24,6 +23,7 @@ import { ChatView } from './components/ChatView'
 import { CommandPalette } from './components/CommandPalette'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { OnboardingModal } from './components/OnboardingModal'
+import { AppBootSkeleton, PageSkeleton } from './components/PageSkeleton'
 import { TitleBar } from './components/TitleBar'
 import { ToolApprovalModal } from './components/ToolApprovalModal'
 
@@ -77,12 +77,8 @@ const PRIMARY_NAV: NavItem[] = [
   { id: 'files', label: '文件', icon: FolderOpen }
 ]
 
-function PageLoadingFallback(): React.JSX.Element {
-  return (
-    <div className="apple-glass-canvas flex h-full w-full items-center justify-center text-sm text-zinc-400">
-      正在加载页面...
-    </div>
-  )
+function PageLoadingFallback({ view }: { view: AppView }): React.JSX.Element {
+  return <PageSkeleton view={view} />
 }
 
 function AppContent(): React.JSX.Element {
@@ -115,24 +111,7 @@ function AppContent(): React.JSX.Element {
   }, [initialized, setActiveView, sendMessage])
 
   if (!initialized) {
-    return (
-      <div className="relative flex h-full w-full flex-col items-center justify-center gap-3 overflow-hidden text-sm text-zinc-500 dark:text-zinc-400">
-        <img
-          src={glassBgLightUrl}
-          alt=""
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover dark:hidden"
-        />
-        <img
-          src={glassBgDarkUrl}
-          alt=""
-          className="pointer-events-none absolute inset-0 hidden h-full w-full object-cover dark:block"
-        />
-        <div className="apple-glass-card relative z-10 flex flex-col items-center gap-3 rounded-3xl px-8 py-6">
-          <img src={appIconUrl} alt="MoMo Studio" className="h-14 w-14 rounded-2xl shadow-md" />
-          <span className="font-medium text-zinc-700 dark:text-zinc-200">正在启动 MoMo Studio...</span>
-        </div>
-      </div>
-    )
+    return <AppBootSkeleton />
   }
 
   const toggleQuickTheme = (): void => {
@@ -242,7 +221,7 @@ function AppContent(): React.JSX.Element {
           </nav>
 
           <div key={activeView} className="motion-view-enter min-w-0 flex-1 overflow-hidden">
-            <Suspense fallback={<PageLoadingFallback />}>{renderPage()}</Suspense>
+            <Suspense fallback={<PageLoadingFallback view={activeView} />}>{renderPage()}</Suspense>
           </div>
         </div>
       </div>

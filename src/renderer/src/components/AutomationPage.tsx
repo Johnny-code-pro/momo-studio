@@ -32,8 +32,44 @@ import type {
   WeChatPushChannel
 } from '../../../types'
 import { isEmbeddingOrRerankModel } from '../../../utils/providerPresets'
+import { AutomationListSkeleton } from './PageSkeleton'
 
 type TabId = 'cron' | 'wechat-remote' | 'wechat-push' | 'runtime'
+
+function ToggleSwitch({
+  checked,
+  disabled,
+  label,
+  onChange
+}: {
+  checked: boolean
+  disabled?: boolean
+  label: string
+  onChange: () => void
+}): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={(e) => {
+        e.stopPropagation()
+        onChange()
+      }}
+      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:opacity-50 ${
+        checked ? 'bg-[#111113] dark:bg-[#F4F4F6]' : 'bg-black/[0.14] dark:bg-white/[0.16]'
+      }`}
+    >
+      <span
+        className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-sm transition-transform dark:bg-[#09090B] ${
+          checked ? 'translate-x-[22px]' : 'translate-x-[3px]'
+        }`}
+      />
+    </button>
+  )
+}
 
 const CHANNEL_OPTIONS: Array<{
   value: WeChatPushChannel
@@ -124,6 +160,7 @@ export function AutomationPage(): React.JSX.Element {
   }, [assistants, currentAssistantId, providers])
 
   const [tab, setTab] = useState<TabId>('cron')
+  const [initialLoading, setInitialLoading] = useState(true)
   const [tasks, setTasks] = useState<AutomationTask[]>([])
   const [logs, setLogs] = useState<AutomationRunLog[]>([])
   const [processes, setProcesses] = useState<ManagedProcessInfo[]>([])
@@ -199,6 +236,7 @@ export function AutomationPage(): React.JSX.Element {
     setRelayStatus(rStat)
     setProcesses(pList)
     setBrowserState(bState)
+    setInitialLoading(false)
   }, [defaultBinding])
 
   useEffect(() => {
@@ -331,33 +369,28 @@ export function AutomationPage(): React.JSX.Element {
     <div className="apple-glass-canvas view-enter flex h-full w-full flex-col overflow-hidden">
       <div className="mx-auto flex h-full w-full max-w-5xl flex-col px-6 py-6">
         {/* 顶栏 */}
-        <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-[22px] font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
-              自动化与微信远程派活
-            </h1>
-            <p className="mt-1 text-[13.5px] text-zinc-500 dark:text-zinc-400">
-              本地定时任务、个人微信结果直推、手机微信遥控电脑干活、后台进程与内置浏览器统一控制台。
-            </p>
-          </div>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-[20px] font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
+            自动化
+          </h1>
           <div className="flex items-center gap-2">
-            {relayStatus && (
+            {relayStatus && (relayStatus.connected || relayStatus.lastError || relayStatus.connecting) && (
               <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] font-medium ${
-                  relayStatus.connected
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'
-                    : 'border-black/[0.08] bg-white/75 text-zinc-500 dark:border-white/10 dark:bg-white/[0.05] dark:text-zinc-400'
+                className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium ${
+                  relayStatus.lastError
+                    ? 'border-amber-300/70 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-200'
+                    : 'border-black/[0.08] bg-white/75 text-zinc-600 dark:border-white/10 dark:bg-white/[0.05] dark:text-zinc-300'
                 }`}
               >
                 {relayStatus.connected ? (
                   <>
-                    <Wifi className="h-3.5 w-3.5" />
+                    <Wifi className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
                     微信远程在线
                   </>
                 ) : (
                   <>
                     <WifiOff className="h-3.5 w-3.5" />
-                    {relayStatus.connecting ? '正在连接中继...' : '微信远程未连接'}
+                    {relayStatus.connecting ? '连接中...' : '中继连接异常'}
                   </>
                 )}
               </span>
@@ -365,22 +398,22 @@ export function AutomationPage(): React.JSX.Element {
             <button
               type="button"
               onClick={() => void loadAll()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.09] bg-white/80 px-3 py-1.5 text-[13px] font-medium text-zinc-700 transition hover:bg-white dark:border-white/10 dark:bg-white/[0.06] dark:text-zinc-200"
+              className="inline-flex h-8 min-w-[74px] items-center justify-center gap-1.5 rounded-xl border border-black/[0.09] bg-white/80 px-3 text-[12.5px] font-medium text-zinc-700 transition hover:bg-white dark:border-white/10 dark:bg-white/[0.06] dark:text-zinc-200"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              刷新
+              <span>刷新</span>
             </button>
           </div>
         </div>
 
-        {/* 极简分段导航 */}
+        {/* 极简分段导航：栏目写名称 */}
         <div className="mb-5 inline-flex w-fit items-center gap-1 rounded-2xl border border-black/[0.07] bg-black/[0.035] p-1 dark:border-white/[0.08] dark:bg-white/[0.04]">
           {(
             [
-              { id: 'cron', label: `定时任务 (${tasks.length})`, icon: Clock },
-              { id: 'wechat-remote', label: '微信远程派活', icon: Smartphone },
-              { id: 'wechat-push', label: '微信推送通知', icon: Bell },
-              { id: 'runtime', label: `进程与日志 (${processes.filter((p) => p.status === 'running').length})`, icon: Terminal }
+              { id: 'cron', label: '定时任务', icon: Clock },
+              { id: 'wechat-remote', label: '微信远程', icon: Smartphone },
+              { id: 'wechat-push', label: '微信推送', icon: Bell },
+              { id: 'runtime', label: '运行状态', icon: Terminal }
             ] as const
           ).map((item) => {
             const Icon = item.icon
@@ -409,16 +442,16 @@ export function AutomationPage(): React.JSX.Element {
           {tab === 'cron' && (
             <div className="space-y-4">
               <div className="flex items-center justify-between">
-                <span className="text-[13.5px] text-zinc-500 dark:text-zinc-400">
-                  MoMo Studio 最小化到托盘后依然会在后台准时执行，并自动将结果推送到微信。
+                <span className="text-[13px] text-zinc-500 dark:text-zinc-400">
+                  最小化到托盘后仍在后台准时运行
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowTaskForm((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-3.5 py-2 text-[13px] font-medium text-white transition hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+                  className="inline-flex h-9 min-w-[104px] items-center justify-center gap-1.5 rounded-xl bg-zinc-900 px-3.5 text-[13px] font-medium text-white transition hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
                 >
                   <Plus className="h-4 w-4" />
-                  新建定时任务
+                  <span>{showTaskForm ? '收起表单' : '新建任务'}</span>
                 </button>
               </div>
 
@@ -565,14 +598,16 @@ export function AutomationPage(): React.JSX.Element {
                 </div>
               )}
 
-              {tasks.length === 0 ? (
+              {initialLoading ? (
+                <AutomationListSkeleton rows={3} />
+              ) : tasks.length === 0 ? (
                 <div className="apple-glass-card rounded-2xl px-6 py-12 text-center">
-                  <Clock className="mx-auto mb-3 h-8 w-8 text-zinc-400" />
-                  <div className="text-[15px] font-medium text-zinc-800 dark:text-zinc-200">
-                    还没有定时自动化任务
+                  <Clock className="mx-auto mb-3 h-7 w-7 text-zinc-400" />
+                  <div className="text-[14.5px] font-medium text-zinc-800 dark:text-zinc-200">
+                    暂无定时任务
                   </div>
                   <p className="mt-1 text-[13px] text-zinc-500">
-                    点击右上角「新建定时任务」，比如每天 8:30 自动抓新闻写早报并推送到你微信。
+                    点击右上角「新建任务」设置每天或按间隔自动执行。
                   </p>
                 </div>
               ) : (
@@ -580,7 +615,16 @@ export function AutomationPage(): React.JSX.Element {
                   {tasks.map((task) => (
                     <div
                       key={task.id}
-                      className="apple-glass-card flex flex-col justify-between gap-3 rounded-2xl p-4 sm:flex-row sm:items-center"
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => void handleToggleTask(task)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          void handleToggleTask(task)
+                        }
+                      }}
+                      className="apple-glass-card flex cursor-pointer flex-col justify-between gap-3 rounded-2xl p-4 transition hover:bg-white/90 sm:flex-row sm:items-center dark:hover:bg-white/[0.06]"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
@@ -597,6 +641,11 @@ export function AutomationPage(): React.JSX.Element {
                           <span className="font-mono text-[11.5px] text-zinc-400">
                             {task.modelId}
                           </span>
+                          {task.lastStatus === 'error' && (
+                            <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-600 dark:bg-red-500/20 dark:text-red-300">
+                              上次失败
+                            </span>
+                          )}
                         </div>
                         <p className="mt-1 line-clamp-2 text-[13px] text-zinc-600 dark:text-zinc-400">
                           {task.prompt}
@@ -606,36 +655,38 @@ export function AutomationPage(): React.JSX.Element {
                           <span>上次执行：{formatTime(task.lastRunAt)}</span>
                           {task.lastSummary && (
                             <span className="max-w-xs truncate text-zinc-500 dark:text-zinc-400">
-                              结果：{task.lastSummary}
+                              {task.lastSummary}
                             </span>
                           )}
                         </div>
                       </div>
-                      <div className="flex shrink-0 items-center gap-2">
+                      <div
+                        className="flex shrink-0 items-center gap-2.5"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <button
                           type="button"
                           disabled={runningId === task.id}
                           onClick={() => void handleRunTaskNow(task)}
-                          className="inline-flex items-center gap-1 rounded-xl border border-black/[0.09] bg-white px-3 py-1.5 text-[12.5px] font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-50 dark:border-white/10 dark:bg-[#232327] dark:text-zinc-200"
+                          className="inline-flex h-8 min-w-[88px] items-center justify-center gap-1 rounded-xl border border-black/[0.09] bg-white px-3 text-[12.5px] font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-50 dark:border-white/10 dark:bg-[#232327] dark:text-zinc-200"
                         >
                           {runningId === task.id ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              <span>运行中</span>
+                            </>
                           ) : (
-                            <Play className="h-3.5 w-3.5" />
+                            <>
+                              <Play className="h-3.5 w-3.5" />
+                              <span>立即运行</span>
+                            </>
                           )}
-                          立即运行
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleToggleTask(task)}
-                          className={`rounded-xl px-3 py-1.5 text-[12.5px] font-medium transition ${
-                            task.enabled
-                              ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                              : 'border border-black/[0.09] text-zinc-500 dark:border-white/10'
-                          }`}
-                        >
-                          {task.enabled ? '已启用' : '已暂停'}
-                        </button>
+                        <ToggleSwitch
+                          checked={task.enabled}
+                          label={task.enabled ? '暂停任务' : '启用任务'}
+                          onChange={() => void handleToggleTask(task)}
+                        />
                         <button
                           type="button"
                           onClick={() =>
@@ -661,24 +712,21 @@ export function AutomationPage(): React.JSX.Element {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h2 className="text-[15.5px] font-semibold text-zinc-900 dark:text-zinc-100">
-                      手机微信专属远程派活（0 封号风险）
+                      微信远程派活
                     </h2>
                     <p className="mt-1 text-[13px] text-zinc-500 dark:text-zinc-400">
-                      本机 MoMo Studio 主动向外加密连到你的公网中继服务器，无需公网 IP。把下方专属链接发到微信「文件传输助手」或收藏置顶，出门在外打开微信就能遥控家里电脑干活并实时看进度。
+                      将专属链接发到微信「文件传输助手」或收藏置顶，打开即可遥控电脑干活。
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    disabled={relaySaving}
-                    onClick={() => void handleSaveRelay({ enabled: !relayCfg.enabled })}
-                    className={`rounded-xl px-4 py-2 text-[13px] font-medium transition ${
-                      relayCfg.enabled
-                        ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                        : 'border border-black/[0.12] bg-white text-zinc-800 hover:bg-zinc-50 dark:border-white/15 dark:bg-[#232327] dark:text-zinc-100'
-                    }`}
-                  >
-                    {relayCfg.enabled ? '已开启远程接单（点击关闭）' : '开启微信远程派活'}
-                  </button>
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-[13px] text-zinc-600 dark:text-zinc-300">远程接单</span>
+                    <ToggleSwitch
+                      checked={relayCfg.enabled}
+                      disabled={relaySaving}
+                      label="切换微信远程接单"
+                      onChange={() => void handleSaveRelay({ enabled: !relayCfg.enabled })}
+                    />
+                  </div>
                 </div>
 
                 {relayStatus && (
@@ -711,18 +759,18 @@ export function AutomationPage(): React.JSX.Element {
                       <button
                         type="button"
                         onClick={() => void handleCopyMobileUrl()}
-                        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-2 text-[12.5px] font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900"
+                        className="inline-flex h-9 min-w-[104px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 text-[12.5px] font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900"
                       >
                         {copiedMobileUrl ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                        {copiedMobileUrl ? '已复制' : '复制发微信'}
+                        <span>{copiedMobileUrl ? '已复制' : '复制链接'}</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => void window.api.openExternalUrl(relayStatus.mobileUrl)}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-black/[0.1] bg-white px-3 py-2 text-[12.5px] text-zinc-700 hover:bg-zinc-50 dark:border-white/10 dark:bg-[#232327] dark:text-zinc-200"
+                        className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-black/[0.1] bg-white px-3 text-[12.5px] text-zinc-700 hover:bg-zinc-50 dark:border-white/10 dark:bg-[#232327] dark:text-zinc-200"
                       >
                         <ExternalLink className="h-3.5 w-3.5" />
-                        预览
+                        <span>打开</span>
                       </button>
                     </div>
                     {relayStatus.lastError && (
@@ -905,7 +953,7 @@ export function AutomationPage(): React.JSX.Element {
                 <div
                   className={`rounded-xl px-3.5 py-2.5 text-[13px] ${
                     notifTestMsg.ok
-                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                      ? 'bg-black/[0.04] text-zinc-700 dark:bg-white/[0.06] dark:text-zinc-200'
                       : 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300'
                   }`}
                 >
@@ -919,17 +967,17 @@ export function AutomationPage(): React.JSX.Element {
                     type="button"
                     disabled={notifSaving}
                     onClick={() => void handleTestNotification()}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.1] px-3.5 py-2 text-[13px] font-medium text-zinc-700 hover:bg-black/[0.04] dark:border-white/10 dark:text-zinc-200"
+                    className="inline-flex h-9 min-w-[104px] items-center justify-center gap-1.5 rounded-xl border border-black/[0.1] px-3.5 text-[13px] font-medium text-zinc-700 hover:bg-black/[0.04] disabled:opacity-50 dark:border-white/10 dark:text-zinc-200"
                   >
                     <Send className="h-3.5 w-3.5" />
-                    发送测试推送
+                    <span>测试推送</span>
                   </button>
                 )}
                 <button
                   type="button"
                   disabled={notifSaving}
                   onClick={() => void handleSaveNotification()}
-                  className="rounded-xl bg-zinc-900 px-4 py-2 text-[13px] font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900"
+                  className="h-9 min-w-[88px] rounded-xl bg-zinc-900 px-4 text-[13px] font-medium text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
                 >
                   保存配置
                 </button>
@@ -1009,9 +1057,9 @@ export function AutomationPage(): React.JSX.Element {
                             </span>
                             <span
                               className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium ${
-                                proc.status === 'running'
-                                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
-                                  : 'bg-zinc-100 text-zinc-500 dark:bg-white/10 dark:text-zinc-400'
+                                proc.status === 'error'
+                                  ? 'bg-red-50 text-red-600 dark:bg-red-500/20 dark:text-red-300'
+                                  : 'bg-black/[0.05] text-zinc-600 dark:bg-white/10 dark:text-zinc-300'
                               }`}
                             >
                               {proc.status}
@@ -1081,15 +1129,11 @@ export function AutomationPage(): React.JSX.Element {
                                   ? '定时触发'
                                   : '手动触发'}
                             </span>
-                            <span
-                              className={`text-[11.5px] font-medium ${
-                                log.status === 'success'
-                                  ? 'text-emerald-600 dark:text-emerald-400'
-                                  : 'text-red-500'
-                              }`}
-                            >
-                              {log.status === 'success' ? '成功' : '失败'}
-                            </span>
+                            {log.status === 'error' && (
+                              <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-600 dark:bg-red-500/20 dark:text-red-300">
+                                失败
+                              </span>
+                            )}
                             {log.pushed && (
                               <span className="text-[11px] text-zinc-400">· 已推微信</span>
                             )}
