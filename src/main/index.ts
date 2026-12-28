@@ -2,11 +2,18 @@ import { app, BrowserWindow, dialog, Menu, shell } from 'electron'
 import fs from 'node:fs'
 import { join } from 'path'
 import { pathToFileURL } from 'node:url'
+import { closeAgentBrowserWindow } from './agentBrowser'
+import {
+  setAutomationUpdateListener,
+  startAutomationEngine,
+  stopAutomationEngine
+} from './automation'
 import { initRuntimeEnvironmentProbe } from './envContext'
 import { registerAllIpcHandlers } from './ipc'
 import { abortAllActiveStreams } from './ipc/chat'
 import { bindSelectionAssistant, bindTrayController } from './ipc/extras'
 import { disconnectAllMcpServers } from './mcp'
+import { stopAllManagedProcesses } from './processManager'
 import { applyElectronProxyConfig } from './proxy'
 import {
   createSelectionAssistantController,
@@ -336,6 +343,14 @@ if (gotSingleInstanceLock) {
     setTimeout(() => {
       if (!isQuitting) {
         initAutoUpdater()
+        setAutomationUpdateListener(() => {
+          for (const win of BrowserWindow.getAllWindows()) {
+            if (!win.isDestroyed()) {
+              win.webContents.send('automation:updated')
+            }
+          }
+        })
+        startAutomationEngine()
       }
     }, 1500)
 
@@ -354,6 +369,9 @@ if (gotSingleInstanceLock) {
     trayController?.destroy()
     bindTrayController(null)
     abortAllActiveStreams()
+    stopAutomationEngine()
+    stopAllManagedProcesses()
+    closeAgentBrowserWindow()
     void disconnectAllMcpServers()
   })
 

@@ -21,6 +21,27 @@ import {
 } from '../../utils/reasoning'
 import { estimateTextTokens } from '../../utils/tokenStats'
 import {
+  AgentLoopGuard,
+  compactAnthropicLoopMessages,
+  compactGeminiLoopMessages,
+  compactOpenAiLoopMessages,
+  parseAgentPlanArgs,
+  repairToolArgumentsJson,
+  UPDATE_PLAN_TOOL_SCHEMA
+} from '../agentHarness'
+import {
+  BROWSER_TOOL_NAMES,
+  BROWSER_TOOL_SCHEMAS,
+  executeAgentBrowserTool
+} from '../agentBrowser'
+import {
+  listManagedProcesses,
+  PROCESS_TOOL_SCHEMAS,
+  readManagedProcessOutput,
+  startManagedProcess,
+  stopManagedProcess
+} from '../processManager'
+import {
   type AnthropicMessageParam,
   type AnthropicToolSchema,
   streamAnthropicRound
@@ -309,13 +330,79 @@ function resolveNormalizedWorkspaces(
   return Array.from(new Set(list))
 }
 
+const SAFE_PARALLEL_READONLY_TOOLS = new Set([
+  'list_dir',
+  'read_file',
+  'search_files',
+  'read_document',
+  'git_inspect',
+  'check_port',
+  'find_free_port',
+  'list_listening_ports',
+  'read_process_output',
+  'list_processes',
+  'web_search',
+  'fetch_url'
+])
+
+function isVisionCapableModel(modelId: string, providerType: string): boolean {
+  if (providerType === 'anthropic' || providerType === 'gemini') return true
+  const m = (modelId || '').toLowerCase()
+  return (
+    m.includes('gpt-4o') ||
+    m.includes('gpt-4.1') ||
+    m.includes('gpt-5') ||
+    m.includes('o3') ||
+    m.includes('o4') ||
+    m.includes('claude') ||
+    m.includes('gemini') ||
+    m.includes('vl') ||
+    m.includes('vision') ||
+    m.includes('4v') ||
+    m.includes('pixtral') ||
+    m.includes('llava') ||
+    m.includes('minicpm-v')
+  )
+}
+
 function extractCommandArg(rawArgs: string): string {
-  try {
-    const parsed = JSON.parse(rawArgs) as { command?: unknown }
-    return typeof parsed.command === 'string' ? parsed.command : ''
-  } catch {
-    return ''
+  const repaired = repairToolArgumentsJson(rawArgs)
+  return typeof repaired.parsed.command === 'string' ? repaired.parsed.command : ''
+}
+
+interface ToolRunOutcome {
+  ok: boolean
+  output: string
+  screenshotDataUrl?: string
+}
+
+async function runToolBatchWithParallelReads(
+  toolCalls: PendingToolCall[],
+  runner: (tc: PendingToolCall) => Promise<ToolRunOutcome>,
+  signal: AbortSignal
+): Promise<ToolRunOutcome[]> {
+  if (toolCalls.length <= 1) {
+    const out: ToolRunOutcome[] = []
+    for (const tc of toolCalls) {
+      if (signal.aborted) break
+      out.push(await runner(tc))
+    }
+    return out
   }
+
+  // 全部是安全只读工具时并发提速（3~4x 加快代码库/多文件探索）
+  const allSafeReadOnly = toolCalls.every((tc) => SAFE_PARALLEL_READONLY_TOOLS.has(tc.name))
+  if (allSafeReadOnly) {
+    return await Promise.all(toolCalls.map((tc) => runner(tc)))
+  }
+
+  // 包含写操作、命令执行、浏览器交互或 MCP 工具时顺序执行，保证审批弹窗与状态有序
+  const out: ToolRunOutcome[] = []
+  for (const tc of toolCalls) {
+    if (signal.aborted) break
+    out.push(await runner(tc))
+  }
+  return out
 }
 
 async function runSingleToolWithGate(args: {
@@ -328,8 +415,9 @@ async function runSingleToolWithGate(args: {
   params: ChatStreamParams
   workspacePaths: string[]
   mcpEntries: Map<string, BoundMcpToolEntry>
+  loopGuard: AgentLoopGuard
   signal: AbortSignal
-}): Promise<{ ok: boolean; output: string }> {
+}): Promise<ToolRunOutcome> {
   const {
     sender,
     reqId,
@@ -340,26 +428,77 @@ async function runSingleToolWithGate(args: {
     params,
     workspacePaths,
     mcpEntries,
+    loopGuard,
     signal
   } = args
+
+  // 1. JSON 参数容错修复（救活中转站/轻量模型的轻微格式问题）
+  const repaired = repairToolArgumentsJson(tc.arguments || '{}')
+  const effectiveArgsJson = repaired.ok ? repaired.normalizedJson : tc.arguments || '{}'
+
   const mcpEntry = mcpEntries.get(tc.name)
-  const isHighRisk = Boolean(mcpEntry) || HIGH_RISK_TOOLS.has(tc.name)
+  const isProcessStart = tc.name === 'start_process'
+  const isHighRisk = Boolean(mcpEntry) || isProcessStart || HIGH_RISK_TOOLS.has(tc.name)
 
   const diffPreview = mcpEntry
     ? undefined
-    : await computeToolDiffPreview(tc.name, tc.arguments || '{}', workspacePaths)
+    : await computeToolDiffPreview(tc.name, effectiveArgsJson, workspacePaths)
 
   const record: ToolCallRecord = {
     id: tc.id,
     name: tc.name,
-    arguments: tc.arguments || '{}',
+    arguments: effectiveArgsJson,
     status: 'running',
     ...(diffPreview ? { diffPreview } : {})
   }
   sendChunk(sender, reqId, { type: 'tool-call', toolCall: record })
 
+  if (!repaired.ok) {
+    const errMsg = `Error: ${repaired.error || '参数 JSON 解析失败'}`
+    const coach = loopGuard.record(tc.name, effectiveArgsJson, false)
+    const finalMsg = coach ? `${errMsg}\n\n${coach}` : errMsg
+    sendChunk(sender, reqId, {
+      type: 'tool-result',
+      id: tc.id,
+      name: tc.name,
+      status: 'error',
+      result: finalMsg
+    })
+    return { ok: false, output: finalMsg }
+  }
+
+  // 免确认规划板工具：立刻推送到 UI 实时展示步骤清单
+  if (tc.name === 'update_plan') {
+    const plan = parseAgentPlanArgs(repaired.parsed)
+    if (!plan) {
+      const errMsg = 'Error: update_plan 需要提供非空的 steps 数组（每项含 title 与 status）。'
+      sendChunk(sender, reqId, {
+        type: 'tool-result',
+        id: tc.id,
+        name: tc.name,
+        status: 'error',
+        result: errMsg
+      })
+      return { ok: false, output: errMsg }
+    }
+    sendChunk(sender, reqId, { type: 'plan-update', plan })
+    const doneCount = plan.steps.filter((s) => s.status === 'completed').length
+    const summary = `任务规划板已更新（${doneCount}/${plan.steps.length} 完成）：${plan.goal}`
+    sendChunk(sender, reqId, {
+      type: 'tool-result',
+      id: tc.id,
+      name: tc.name,
+      status: 'done',
+      result: summary
+    })
+    return { ok: true, output: summary }
+  }
+
   // 判断当前权限等级下是否需要弹窗审核
-  const shellCmd = tc.name === 'run_command' ? extractCommandArg(tc.arguments || '{}') : ''
+  const shellCmd =
+    tc.name === 'run_command' || tc.name === 'start_process'
+      ? extractCommandArg(effectiveArgsJson)
+      : ''
   const catastrophic = shellCmd ? isCatastrophicCommand(shellCmd) : false
   const destructive = shellCmd ? isDestructiveCommand(shellCmd) : false
 
@@ -368,7 +507,6 @@ async function runSingleToolWithGate(args: {
   let approvalReason: string | undefined
 
   if (catastrophic) {
-    // 灾难级系统命令：无论任何权限模式都强制拦截确认
     needsApproval = true
     approvalKind = 'destructive'
     approvalReason = '检测到高危系统破坏性指令（如格式化/关机/删除系统目录），任何模式下均须人工二次确认。'
@@ -384,8 +522,6 @@ async function runSingleToolWithGate(args: {
       approvalKind = 'high-risk'
     }
   }
-  // 注：permissionMode === 'auto' 时，工作区与桌面内常规读写/生成 PPT/运行非删除命令/MCP 自动放行！
-  // permissionMode === 'full-auto' 时，仅灾难级指令与系统核心目录需要确认！
 
   if (needsApproval) {
     const approvalId = `${reqId}:${step}:${tc.id}`
@@ -429,16 +565,79 @@ async function runSingleToolWithGate(args: {
     }
   }
 
-  let execResult: { ok: boolean; output: string }
-  // 全自动模式允许访问工作区外非系统核心目录；审核/自动模式默认受工作区+桌面防越界保护
+  let execResult: ToolRunOutcome
   const effectiveAllowShell =
     Boolean(params.allowShell) || permissionMode === 'auto' || permissionMode === 'full-auto'
 
   if (mcpEntry) {
-    execResult = await callBoundMcpTool(mcpEntry, tc.arguments || '{}')
+    execResult = await callBoundMcpTool(mcpEntry, effectiveArgsJson)
+  } else if (BROWSER_TOOL_NAMES.has(tc.name)) {
+    if (!params.browserEnabled) {
+      execResult = {
+        ok: false,
+        output: 'Error: 内置浏览器开关未开启，请提示用户点击输入框底部的「浏览器」按钮开启。'
+      }
+    } else {
+      execResult = await executeAgentBrowserTool(
+        tc.name,
+        repaired.parsed,
+        workspacePaths,
+        permissionMode === 'full-auto'
+      )
+    }
+  } else if (
+    tc.name === 'start_process' ||
+    tc.name === 'read_process_output' ||
+    tc.name === 'stop_process' ||
+    tc.name === 'list_processes'
+  ) {
+    if (!effectiveAllowShell && tc.name === 'start_process') {
+      execResult = {
+        ok: false,
+        output: 'Error: 当前助手未开启命令执行权限，无法启动后台进程。'
+      }
+    } else if (tc.name === 'start_process') {
+      try {
+        const res = await startManagedProcess({
+          command: String(repaired.parsed.command || ''),
+          cwd: typeof repaired.parsed.cwd === 'string' ? repaired.parsed.cwd : undefined,
+          workspacePaths,
+          allowOutsideOnce: permissionMode === 'full-auto',
+          waitMs: Number(repaired.parsed.wait_ms) || undefined
+        })
+        execResult = { ok: res.ok, output: res.output }
+      } catch (err) {
+        execResult = {
+          ok: false,
+          output: `Error: ${err instanceof Error ? err.message : String(err)}`
+        }
+      }
+    } else if (tc.name === 'read_process_output') {
+      const res = readManagedProcessOutput(
+        String(repaired.parsed.process_id || ''),
+        Number(repaired.parsed.tail_chars) || 6000
+      )
+      execResult = { ok: res.ok, output: res.output }
+    } else if (tc.name === 'stop_process') {
+      execResult = stopManagedProcess(String(repaired.parsed.process_id || ''))
+    } else {
+      const list = listManagedProcesses()
+      execResult = {
+        ok: true,
+        output:
+          list.length === 0
+            ? '当前没有托管的后台进程。'
+            : list
+                .map(
+                  (p) =>
+                    `- ${p.id} | status=${p.status} | pid=${p.pid ?? 'N/A'} | ports=[${p.detectedPorts.join(',')}] | cmd=${p.command}`
+                )
+                .join('\n')
+      }
+    }
   } else {
     try {
-      execResult = await executeWorkspaceTool(tc.name, tc.arguments || '{}', {
+      execResult = await executeWorkspaceTool(tc.name, effectiveArgsJson, {
         workspacePaths,
         assistantId: params.assistantId,
         allowShell: effectiveAllowShell,
@@ -448,9 +647,8 @@ async function runSingleToolWithGate(args: {
     } catch (err) {
       if (err instanceof OutOfWorkspaceError) {
         const isSysProtected = isSystemProtectedPath(err.resolvedTarget)
-        // 全自动模式下，访问普通非系统目录自动放行；访问系统核心目录或审核/自动模式弹窗确认
         if (permissionMode === 'full-auto' && !isSysProtected) {
-          execResult = await executeWorkspaceTool(tc.name, tc.arguments || '{}', {
+          execResult = await executeWorkspaceTool(tc.name, effectiveArgsJson, {
             workspacePaths,
             assistantId: params.assistantId,
             allowShell: effectiveAllowShell,
@@ -479,7 +677,7 @@ async function runSingleToolWithGate(args: {
           }
 
           if (outsideDecision === 'allow-once') {
-            execResult = await executeWorkspaceTool(tc.name, tc.arguments || '{}', {
+            execResult = await executeWorkspaceTool(tc.name, effectiveArgsJson, {
               workspacePaths,
               assistantId: params.assistantId,
               allowShell: effectiveAllowShell,
@@ -502,6 +700,15 @@ async function runSingleToolWithGate(args: {
     }
   }
 
+  // 死循环守卫：连续失败或原地重复时附带战术纠偏建议
+  const coachHint = loopGuard.record(tc.name, effectiveArgsJson, execResult.ok)
+  if (coachHint) {
+    execResult = {
+      ...execResult,
+      output: `${execResult.output}\n\n${coachHint}`
+    }
+  }
+
   if (!signal.aborted) {
     if (execResult.ok && HIGH_RISK_TOOLS.has(tc.name)) {
       invalidateWorkspaceTreeCache()
@@ -512,7 +719,8 @@ async function runSingleToolWithGate(args: {
       name: tc.name,
       status: execResult.ok ? 'done' : 'error',
       result: execResult.output,
-      ...(diffPreview ? { diffPreview } : {})
+      ...(diffPreview ? { diffPreview } : {}),
+      ...(execResult.screenshotDataUrl ? { screenshotDataUrl: execResult.screenshotDataUrl } : {})
     })
   }
 
@@ -680,13 +888,25 @@ export function registerChatIpcHandlers(): void {
 
       try {
         // 性能优化：MCP 工具发现、联网搜索、长期记忆读取与硬件环境探测全部并发执行，大幅降低首字延迟（TTFT）
-        // P1-8 同源原则：严格按「联网」开关决定是否注入 web_search / fetch_url，避免关闭联网却仍偷偷调用
+        // P1-8 同源原则：严格按「联网 / 本地执行 / 浏览器」开关决定注入工具，不注入无用工具稀释模型准确率
+        const effectiveAllowShell =
+          Boolean(params.allowShell) || permissionMode === 'auto' || permissionMode === 'full-auto'
+
         const allOpenAiTools: OpenAI.Chat.Completions.ChatCompletionTool[] = [MEMORY_TOOL_SCHEMA]
+        if (useWorkspaceTools || params.browserEnabled) {
+          allOpenAiTools.push(UPDATE_PLAN_TOOL_SCHEMA)
+        }
         if (useWorkspaceTools) {
           allOpenAiTools.push(...WORKSPACE_TOOL_SCHEMAS)
+          if (effectiveAllowShell) {
+            allOpenAiTools.push(...PROCESS_TOOL_SCHEMAS)
+          }
         }
         if (params.webSearchEnabled) {
           allOpenAiTools.push(...WEB_TOOL_SCHEMAS)
+        }
+        if (params.browserEnabled) {
+          allOpenAiTools.push(...BROWSER_TOOL_SCHEMAS)
         }
 
         const targetMcpServers =
@@ -694,8 +914,8 @@ export function registerChatIpcHandlers(): void {
             ? getMcpServers().filter((s) => params.mcpServerIds!.includes(s.id))
             : []
 
-        const effectiveAllowShell =
-          Boolean(params.allowShell) || permissionMode === 'auto' || permissionMode === 'full-auto'
+        const loopGuard = new AgentLoopGuard()
+        const visionSupported = isVisionCapableModel(params.modelId, provider.type)
 
         const [mcpResolved, wsRes, memoryPrompt, hwInfo] = await Promise.all([
           targetMcpServers.length > 0 ? resolveBoundMcpTools(targetMcpServers) : Promise.resolve(null),
@@ -729,6 +949,7 @@ export function registerChatIpcHandlers(): void {
           toolsEnabled: useWorkspaceTools,
           allowShell: effectiveAllowShell,
           webSearchEnabled: Boolean(params.webSearchEnabled),
+          browserEnabled: Boolean(params.browserEnabled),
           permissionMode,
           mcpToolNames: Array.from(mcpEntries.keys()),
           injectedToolNames: allOpenAiTools.map((t) => t.function.name),
@@ -781,12 +1002,15 @@ export function registerChatIpcHandlers(): void {
           for (let step = 0; step < maxRounds; step++) {
             if (controller.signal.aborted) break
 
+            const compactedAnthropicMsgs =
+              step > 0 ? compactAnthropicLoopMessages(anthropicMsgs) : anthropicMsgs
+
             const round = await streamAnthropicRound({
               baseURL: provider.baseURL,
               apiKey: provider.apiKey,
               model: params.modelId,
               system: systemText,
-              messages: anthropicMsgs,
+              messages: compactedAnthropicMsgs,
               temperature: params.temperature,
               topP: params.topP,
               reasoningEffort,
@@ -818,43 +1042,63 @@ export function registerChatIpcHandlers(): void {
             const assistantBlocks: Array<Record<string, unknown>> = []
             if (round.text) assistantBlocks.push({ type: 'text', text: round.text })
             for (const tc of round.toolCalls) {
-              let parsedInput: Record<string, unknown> = {}
-              try {
-                parsedInput = JSON.parse(tc.arguments) as Record<string, unknown>
-              } catch {
-                parsedInput = {}
-              }
+              const repaired = repairToolArgumentsJson(tc.arguments)
               assistantBlocks.push({
                 type: 'tool_use',
                 id: tc.id,
                 name: tc.name,
-                input: parsedInput
+                input: repaired.parsed
               })
             }
             anthropicMsgs.push({ role: 'assistant', content: assistantBlocks })
 
+            const batchResults = await runToolBatchWithParallelReads(
+              round.toolCalls,
+              (tc) =>
+                runSingleToolWithGate({
+                  sender,
+                  reqId,
+                  step,
+                  sessionKey,
+                  permissionMode,
+                  tc,
+                  params,
+                  workspacePaths,
+                  mcpEntries,
+                  loopGuard,
+                  signal: controller.signal
+                }),
+              controller.signal
+            )
+
             const toolResultBlocks: Array<Record<string, unknown>> = []
-            for (const tc of round.toolCalls) {
-              if (controller.signal.aborted) break
-              const res = await runSingleToolWithGate({
-                sender,
-                reqId,
-                step,
-                sessionKey,
-                permissionMode,
-                tc,
-                params,
-                workspacePaths,
-                mcpEntries,
-                signal: controller.signal
-              })
-              if (controller.signal.aborted) break
-              toolResultBlocks.push({
-                type: 'tool_result',
-                tool_use_id: tc.id,
-                content: res.output,
-                is_error: !res.ok
-              })
+            for (let i = 0; i < batchResults.length; i++) {
+              const tc = round.toolCalls[i]
+              const res = batchResults[i]
+              if (res.screenshotDataUrl && visionSupported) {
+                const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(res.screenshotDataUrl)
+                toolResultBlocks.push({
+                  type: 'tool_result',
+                  tool_use_id: tc.id,
+                  content: match
+                    ? [
+                        { type: 'text', text: res.output },
+                        {
+                          type: 'image',
+                          source: { type: 'base64', media_type: match[1], data: match[2] }
+                        }
+                      ]
+                    : res.output,
+                  is_error: !res.ok
+                })
+              } else {
+                toolResultBlocks.push({
+                  type: 'tool_result',
+                  tool_use_id: tc.id,
+                  content: res.output,
+                  is_error: !res.ok
+                })
+              }
             }
             if (toolResultBlocks.length > 0) {
               anthropicMsgs.push({ role: 'user', content: toolResultBlocks })
@@ -885,12 +1129,15 @@ export function registerChatIpcHandlers(): void {
           for (let step = 0; step < maxRounds; step++) {
             if (controller.signal.aborted) break
 
+            const compactedGeminiContents =
+              step > 0 ? compactGeminiLoopMessages(geminiContents) : geminiContents
+
             const round = await streamGeminiRound({
               baseURL: provider.baseURL,
               apiKey: provider.apiKey,
               model: params.modelId,
               system: systemText,
-              contents: geminiContents,
+              contents: compactedGeminiContents,
               temperature: params.temperature,
               topP: params.topP,
               reasoningEffort,
@@ -923,37 +1170,39 @@ export function registerChatIpcHandlers(): void {
             const modelParts: Array<Record<string, unknown>> = []
             if (round.text) modelParts.push({ text: round.text })
             for (const tc of round.toolCalls) {
-              let parsedArgs: Record<string, unknown> = {}
-              try {
-                parsedArgs = JSON.parse(tc.arguments) as Record<string, unknown>
-              } catch {
-                parsedArgs = {}
-              }
+              const repaired = repairToolArgumentsJson(tc.arguments)
               modelParts.push({
                 functionCall: {
                   name: tc.name,
-                  args: parsedArgs
+                  args: repaired.parsed
                 }
               })
             }
             geminiContents.push({ role: 'model', parts: modelParts })
 
+            const batchResults = await runToolBatchWithParallelReads(
+              round.toolCalls,
+              (tc) =>
+                runSingleToolWithGate({
+                  sender,
+                  reqId,
+                  step,
+                  sessionKey,
+                  permissionMode,
+                  tc,
+                  params,
+                  workspacePaths,
+                  mcpEntries,
+                  loopGuard,
+                  signal: controller.signal
+                }),
+              controller.signal
+            )
+
             const responseParts: Array<Record<string, unknown>> = []
-            for (const tc of round.toolCalls) {
-              if (controller.signal.aborted) break
-              const res = await runSingleToolWithGate({
-                sender,
-                reqId,
-                step,
-                sessionKey,
-                permissionMode,
-                tc,
-                params,
-                workspacePaths,
-                mcpEntries,
-                signal: controller.signal
-              })
-              if (controller.signal.aborted) break
+            for (let i = 0; i < batchResults.length; i++) {
+              const tc = round.toolCalls[i]
+              const res = batchResults[i]
               responseParts.push({
                 functionResponse: {
                   name: tc.name,
@@ -963,6 +1212,14 @@ export function registerChatIpcHandlers(): void {
                   }
                 }
               })
+              if (res.screenshotDataUrl && visionSupported) {
+                const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(res.screenshotDataUrl)
+                if (match) {
+                  responseParts.push({
+                    inline_data: { mime_type: match[1], data: match[2] }
+                  })
+                }
+              }
             }
             if (responseParts.length > 0) {
               geminiContents.push({ role: 'user', parts: responseParts })
@@ -1000,10 +1257,13 @@ export function registerChatIpcHandlers(): void {
           for (let step = 0; step < maxRounds; step++) {
             if (controller.signal.aborted) break
 
+            const compactedLoopMessages =
+              step > 0 ? compactOpenAiLoopMessages(loopMessages) : loopMessages
+
             const stream = await openAdaptiveOpenAiStream({
               client,
               modelId: params.modelId,
-              messages: loopMessages,
+              messages: compactedLoopMessages,
               reasoningEffort,
               tools: allOpenAiTools,
               state: streamState,
@@ -1138,26 +1398,54 @@ export function registerChatIpcHandlers(): void {
             }
             loopMessages.push(assistantMsg)
 
-            for (const tc of toolCalls) {
-              if (controller.signal.aborted) break
-              const execResult = await runSingleToolWithGate({
-                sender,
-                reqId,
-                step,
-                sessionKey,
-                permissionMode,
-                tc,
-                params,
-                workspacePaths,
-                mcpEntries,
-                signal: controller.signal
-              })
-              if (controller.signal.aborted) break
+            const batchResults = await runToolBatchWithParallelReads(
+              toolCalls,
+              (tc) =>
+                runSingleToolWithGate({
+                  sender,
+                  reqId,
+                  step,
+                  sessionKey,
+                  permissionMode,
+                  tc,
+                  params,
+                  workspacePaths,
+                  mcpEntries,
+                  loopGuard,
+                  signal: controller.signal
+                }),
+              controller.signal
+            )
 
+            const roundScreenshots: string[] = []
+            for (let i = 0; i < batchResults.length; i++) {
+              const tc = toolCalls[i]
+              const execResult = batchResults[i]
               loopMessages.push({
                 role: 'tool',
                 tool_call_id: tc.id,
                 content: execResult.output
+              })
+              if (execResult.screenshotDataUrl && visionSupported) {
+                roundScreenshots.push(execResult.screenshotDataUrl)
+              }
+            }
+
+            // 若当前模型支持视觉且本轮包含浏览器截图，紧随附带多模态视觉验收消息
+            if (roundScreenshots.length > 0 && !controller.signal.aborted) {
+              const latestShot = roundScreenshots[roundScreenshots.length - 1]
+              loopMessages.push({
+                role: 'user',
+                content: [
+                  {
+                    type: 'text',
+                    text: '[系统视觉回传] 这是刚才 browser_screenshot 捕获的页面实时画面，请结合画面继续检查或完成任务。'
+                  },
+                  {
+                    type: 'image_url',
+                    image_url: { url: latestShot }
+                  }
+                ]
               })
             }
 

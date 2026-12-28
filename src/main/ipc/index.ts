@@ -1,5 +1,6 @@
 import { dialog, ipcMain } from 'electron'
 import { registerUpdaterIpcHandlers } from '../updater'
+import { registerAutomationIpcHandlers } from './automation'
 import { registerChatIpcHandlers } from './chat'
 import { registerExtrasIpcHandlers } from './extras'
 import { registerMcpIpcHandlers } from './mcp'
@@ -15,6 +16,7 @@ export function registerAllIpcHandlers(): void {
   registerSkillIpcHandlers()
   registerUpdaterIpcHandlers()
   registerExtrasIpcHandlers()
+  registerAutomationIpcHandlers()
 
   ipcMain.handle('dialog:selectDirectory', async (): Promise<string | null> => {
     const result = await dialog.showOpenDialog({

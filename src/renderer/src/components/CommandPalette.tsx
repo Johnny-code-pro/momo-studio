@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import {
   BookOpen,
   Bot,
+  Clock,
   FolderOpen,
   Image as ImageIcon,
   Languages,
@@ -181,6 +182,14 @@ function CommandPaletteBody(): React.JSX.Element {
         title: 'Skills 技能中心',
         icon: <Sparkles className="h-4 w-4 text-violet-500" />,
         onSelect: closeAnd(() => setActiveView('skills'))
+      },
+      {
+        id: 'nav-automation',
+        group: '功能模块',
+        title: '自动化与微信远程派活',
+        subtitle: '定时任务、微信推送与手机微信遥控电脑',
+        icon: <Clock className="h-4 w-4 text-zinc-600 dark:text-zinc-300" />,
+        onSelect: closeAnd(() => setActiveView('automation'))
       },
       {
         id: 'nav-files',

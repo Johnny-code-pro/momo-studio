@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type {
+  AutomationTask,
   ChatChunkEvent,
   ChatStreamParams,
   DesktopBehaviorConfig,
@@ -9,10 +10,12 @@ import type {
   LocalGpuConfig,
   McpServerConfig,
   NetworkProxyConfig,
+  NotificationChannelConfig,
   PermissionMode,
   Provider,
   ProviderEndpointInput,
   RagRetrieveInput,
+  RemoteRelayConfig,
   RerankConfig,
   SelectionPopupPayload,
   ToolApprovalDecision,
@@ -150,6 +153,35 @@ const api: ElectronAPI = {
     ipcRenderer.on(channel, listener)
     return () => {
       ipcRenderer.removeListener(channel, listener)
+    }
+  },
+  listProcesses: () => ipcRenderer.invoke('process:list'),
+  stopProcess: (processId: string) => ipcRenderer.invoke('process:stop', processId),
+  getBrowserState: () => ipcRenderer.invoke('browser:getState'),
+  toggleBrowserWindow: (visible: boolean) => ipcRenderer.invoke('browser:toggleWindow', visible),
+  closeBrowserWindow: () => ipcRenderer.invoke('browser:closeWindow'),
+  listAutomationTasks: () => ipcRenderer.invoke('automation:listTasks'),
+  saveAutomationTask: (task: AutomationTask) => ipcRenderer.invoke('automation:saveTask', task),
+  deleteAutomationTask: (id: string) => ipcRenderer.invoke('automation:deleteTask', id),
+  runAutomationTaskNow: (id: string) => ipcRenderer.invoke('automation:runTaskNow', id),
+  listAutomationLogs: () => ipcRenderer.invoke('automation:listLogs'),
+  clearAutomationLogs: () => ipcRenderer.invoke('automation:clearLogs'),
+  getNotificationConfig: () => ipcRenderer.invoke('notification:getConfig'),
+  saveNotificationConfig: (config: NotificationChannelConfig) =>
+    ipcRenderer.invoke('notification:saveConfig', config),
+  testNotification: (config: NotificationChannelConfig) =>
+    ipcRenderer.invoke('notification:test', config),
+  getRemoteRelayConfig: () => ipcRenderer.invoke('remote:getConfig'),
+  saveRemoteRelayConfig: (config: RemoteRelayConfig) =>
+    ipcRenderer.invoke('remote:saveConfig', config),
+  regenerateRemotePairToken: () => ipcRenderer.invoke('remote:regenerateToken'),
+  getRemoteRelayStatus: () => ipcRenderer.invoke('remote:getStatus'),
+  reconnectRemoteRelay: () => ipcRenderer.invoke('remote:reconnect'),
+  onAutomationUpdated: (callback: () => void) => {
+    const listener = (): void => callback()
+    ipcRenderer.on('automation:updated', listener)
+    return () => {
+      ipcRenderer.removeListener('automation:updated', listener)
     }
   }
 }

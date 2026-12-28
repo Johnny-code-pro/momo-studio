@@ -15,15 +15,20 @@ import {
   BookOpen,
   Brain,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Circle,
   Columns2,
+  Compass,
   Copy,
   Download,
   ExternalLink,
   FileText,
   Globe,
+  ListChecks,
+  Loader2,
   MessageSquarePlus,
   PanelLeftClose,
   PanelLeftOpen,
@@ -44,10 +49,18 @@ import {
   Trash2,
   Upload,
   Wrench,
-  X
+  X,
+  XCircle
 } from 'lucide-react'
 import { useAppStore } from '../../../store/useAppStore'
-import type { Assistant, ChatAttachment, Message, Topic, WebSearchSource } from '../../../types'
+import type {
+  AgentPlan,
+  Assistant,
+  ChatAttachment,
+  Message,
+  Topic,
+  WebSearchSource
+} from '../../../types'
 import { formatFriendlyError } from '../../../utils/errorMessages'
 import { isEmbeddingOrRerankModel } from '../../../utils/providerPresets'
 import {
@@ -98,6 +111,83 @@ function ReasoningSignalBars({
     </span>
   )
 }
+
+const AgentPlanCard = React.memo(function AgentPlanCard({
+  plan
+}: {
+  plan?: AgentPlan
+}): React.JSX.Element | null {
+  const [collapsed, setCollapsed] = useState(false)
+  if (!plan || !plan.steps || plan.steps.length === 0) return null
+  const completedCount = plan.steps.filter((s) => s.status === 'completed').length
+  const pct = Math.round((completedCount / plan.steps.length) * 100)
+
+  return (
+    <div className="mb-3 overflow-hidden rounded-xl border border-black/[0.08] bg-white/85 text-[13px] dark:border-white/[0.09] dark:bg-[#1E1E22]">
+      <button
+        type="button"
+        onClick={() => setCollapsed((v) => !v)}
+        className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition hover:bg-black/[0.025] dark:hover:bg-white/[0.04]"
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <ListChecks className="h-4 w-4 shrink-0 text-zinc-700 dark:text-zinc-200" />
+          <span className="truncate font-semibold text-zinc-900 dark:text-zinc-100">
+            任务规划 · {plan.goal}
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="font-mono text-[11.5px] text-zinc-500 dark:text-zinc-400">
+            {completedCount}/{plan.steps.length}
+          </span>
+          <div className="h-1.5 w-14 overflow-hidden rounded-full bg-black/[0.07] dark:bg-white/[0.1]">
+            <div
+              className="h-full rounded-full bg-zinc-900 transition-all duration-300 dark:bg-zinc-100"
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+          <ChevronRight
+            className={`h-3.5 w-3.5 text-zinc-400 transition-transform ${collapsed ? '' : 'rotate-90'}`}
+          />
+        </div>
+      </button>
+      {!collapsed && (
+        <div className="space-y-1.5 border-t border-black/[0.06] px-3.5 py-2.5 dark:border-white/[0.06]">
+          {plan.steps.map((step) => (
+            <div key={step.id} className="flex items-start gap-2.5 text-[13px] leading-snug">
+              {step.status === 'completed' ? (
+                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              ) : step.status === 'in_progress' ? (
+                <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-zinc-900 dark:text-zinc-100" />
+              ) : step.status === 'failed' ? (
+                <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-500" />
+              ) : (
+                <Circle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-300 dark:text-zinc-600" />
+              )}
+              <div className="min-w-0 flex-1">
+                <span
+                  className={
+                    step.status === 'completed'
+                      ? 'text-zinc-400 line-through dark:text-zinc-500'
+                      : step.status === 'in_progress'
+                        ? 'font-medium text-zinc-950 dark:text-zinc-50'
+                        : 'text-zinc-700 dark:text-zinc-300'
+                  }
+                >
+                  {step.title}
+                </span>
+                {step.note && (
+                  <span className="ml-2 text-[11.5px] text-zinc-400 dark:text-zinc-500">
+                    {step.note}
+                  </span>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+})
 
 const ReasoningBlock = React.memo(function ReasoningBlock({
   reasoning,
@@ -386,6 +476,7 @@ const MessageBubble = React.memo(function MessageBubble({
 
         <div className="min-w-0">
           <ReasoningBlock reasoning={msg.reasoning} isStreaming={msg.status === 'streaming'} />
+          <AgentPlanCard plan={msg.plan} />
           <ToolEventList events={msg.toolEvents} />
 
           {msg.content ? (
@@ -1289,10 +1380,34 @@ const ChatComposer = React.memo(
                       ? 'bg-black/[0.065] font-medium text-[#111113] dark:bg-white/[0.11] dark:text-[#F4F4F6]'
                       : 'text-[#636369] hover:bg-black/[0.04] hover:text-[#111113] dark:text-[#9A9AA3] dark:hover:bg-white/[0.07] dark:hover:text-[#F4F4F6]'
                   }`}
-                  title="开关本地文件与文档制作能力"
+                  title="开关本地文件、文档制作与后台服务执行能力"
                 >
                   <Wrench className="h-4 w-4" />
                   <span>本地执行</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!currentAssistant) return
+                    void updateAssistant({
+                      ...currentAssistant,
+                      browserEnabled: !currentAssistant.browserEnabled
+                    })
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    void window.api.toggleBrowserWindow(true)
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] transition ${
+                    currentAssistant?.browserEnabled
+                      ? 'bg-black/[0.065] font-medium text-[#111113] dark:bg-white/[0.11] dark:text-[#F4F4F6]'
+                      : 'text-[#636369] hover:bg-black/[0.04] hover:text-[#111113] dark:text-[#9A9AA3] dark:hover:bg-white/[0.07] dark:hover:text-[#F4F4F6]'
+                  }`}
+                  title="开关内置可控浏览器（支持点击/填表/截图自检；右键可弹出实时浏览器窗口）"
+                >
+                  <Compass className="h-4 w-4" />
+                  <span>浏览器</span>
                 </button>
 
                 <button

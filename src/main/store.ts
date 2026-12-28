@@ -1,13 +1,18 @@
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import Store from 'electron-store'
 import type {
+  AutomationRunLog,
+  AutomationTask,
   DesktopBehaviorConfig,
   EmbeddingConfig,
   LocalGpuConfig,
   McpServerConfig,
   NetworkProxyConfig,
+  NotificationChannelConfig,
   PermissionMode,
   Provider,
+  RemoteRelayConfig,
   RerankConfig,
   UpdateConfig,
   WebDavConfig
@@ -24,6 +29,10 @@ interface MainStoreSchema {
   webdavConfig: WebDavConfig
   desktopBehavior: DesktopBehaviorConfig
   localGpuConfig: LocalGpuConfig
+  notificationConfig: NotificationChannelConfig
+  remoteRelayConfig: RemoteRelayConfig
+  automationTasks: AutomationTask[]
+  automationLogs: AutomationRunLog[]
 }
 
 const ENC_PREFIX = 'enc:v1:'
@@ -162,6 +171,26 @@ const DEFAULT_LOCAL_GPU_CONFIG: LocalGpuConfig = {
   fallbackModel: ''
 }
 
+const DEFAULT_NOTIFICATION_CONFIG: NotificationChannelConfig = {
+  channel: 'none',
+  secretOrUrl: '',
+  titlePrefix: 'MoMo Studio',
+  notifyOnTaskComplete: true
+}
+
+const DEFAULT_REMOTE_RELAY_CONFIG: RemoteRelayConfig = {
+  enabled: false,
+  serverUrl: 'https://studio.momostation.asia',
+  pairToken: '',
+  providerId: '',
+  modelId: '',
+  workspacePaths: [],
+  toolsEnabled: true,
+  webSearchEnabled: true,
+  browserEnabled: true,
+  pushResultToWeChat: true
+}
+
 const store = new Store<MainStoreSchema>({
   name: 'ai-studio-config',
   defaults: {
@@ -174,7 +203,11 @@ const store = new Store<MainStoreSchema>({
     permissionMode: 'review',
     webdavConfig: DEFAULT_WEBDAV_CONFIG,
     desktopBehavior: DEFAULT_DESKTOP_BEHAVIOR,
-    localGpuConfig: DEFAULT_LOCAL_GPU_CONFIG
+    localGpuConfig: DEFAULT_LOCAL_GPU_CONFIG,
+    notificationConfig: DEFAULT_NOTIFICATION_CONFIG,
+    remoteRelayConfig: DEFAULT_REMOTE_RELAY_CONFIG,
+    automationTasks: [],
+    automationLogs: []
   }
 })
 
@@ -514,4 +547,142 @@ export function saveUpdateConfig(config: UpdateConfig): UpdateConfig {
   }
   store.set('updateConfig', sanitized)
   return sanitized
+}
+
+// ==================== v0.8.0 自动化、微信推送与远程派活配置（敏感字段 DPAPI 加密） ====================
+
+export function getNotificationConfig(): NotificationChannelConfig {
+  const cfg = store.get('notificationConfig')
+  if (!cfg || typeof cfg !== 'object') return DEFAULT_NOTIFICATION_CONFIG
+  const validChannels = new Set([
+    'none',
+    'serverchan',
+    'pushplus',
+    'wecom',
+    'feishu',
+    'dingtalk',
+    'webhook'
+  ])
+  return {
+    channel: validChannels.has(cfg.channel) ? cfg.channel : 'none',
+    secretOrUrl: typeof cfg.secretOrUrl === 'string' ? decryptSecret(cfg.secretOrUrl) : '',
+    titlePrefix: typeof cfg.titlePrefix === 'string' ? cfg.titlePrefix.trim() : 'MoMo Studio',
+    notifyOnTaskComplete: cfg.notifyOnTaskComplete !== false
+  }
+}
+
+export function saveNotificationConfig(
+  config: NotificationChannelConfig
+): NotificationChannelConfig {
+  const plainSecret = (config.secretOrUrl || '').trim()
+  const sanitized: NotificationChannelConfig = {
+    channel: config.channel || 'none',
+    secretOrUrl: plainSecret ? encryptSecret(plainSecret) : '',
+    titlePrefix: (config.titlePrefix || 'MoMo Studio').trim(),
+    notifyOnTaskComplete: Boolean(config.notifyOnTaskComplete)
+  }
+  store.set('notificationConfig', sanitized)
+  return { ...sanitized, secretOrUrl: plainSecret }
+}
+
+export function generateRemotePairToken(): string {
+  return crypto.randomBytes(24).toString('hex')
+}
+
+export function getRemoteRelayConfig(): RemoteRelayConfig {
+  const cfg = store.get('remoteRelayConfig')
+  if (!cfg || typeof cfg !== 'object') {
+    const token = generateRemotePairToken()
+    const initial: RemoteRelayConfig = {
+      ...DEFAULT_REMOTE_RELAY_CONFIG,
+      pairToken: token
+    }
+    saveRemoteRelayConfig(initial)
+    return initial
+  }
+  let token = typeof cfg.pairToken === 'string' ? decryptSecret(cfg.pairToken).trim() : ''
+  if (!token) {
+    token = generateRemotePairToken()
+    store.set('remoteRelayConfig', { ...cfg, pairToken: encryptSecret(token) })
+  }
+  return {
+    enabled: Boolean(cfg.enabled),
+    serverUrl:
+      (typeof cfg.serverUrl === 'string' && cfg.serverUrl.trim()) ||
+      'https://studio.momostation.asia',
+    pairToken: token,
+    providerId: typeof cfg.providerId === 'string' ? cfg.providerId.trim() : '',
+    modelId: typeof cfg.modelId === 'string' ? cfg.modelId.trim() : '',
+    workspacePaths: Array.isArray(cfg.workspacePaths)
+      ? cfg.workspacePaths.filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+      : [],
+    toolsEnabled: cfg.toolsEnabled !== false,
+    webSearchEnabled: cfg.webSearchEnabled !== false,
+    browserEnabled: cfg.browserEnabled !== false,
+    pushResultToWeChat: cfg.pushResultToWeChat !== false
+  }
+}
+
+export function saveRemoteRelayConfig(config: RemoteRelayConfig): RemoteRelayConfig {
+  const token = (config.pairToken || '').trim() || generateRemotePairToken()
+  const sanitizedForDisk: RemoteRelayConfig = {
+    enabled: Boolean(config.enabled),
+    serverUrl: (config.serverUrl || 'https://studio.momostation.asia').trim().replace(/\/+$/, ''),
+    pairToken: encryptSecret(token),
+    providerId: (config.providerId || '').trim(),
+    modelId: (config.modelId || '').trim(),
+    workspacePaths: Array.isArray(config.workspacePaths)
+      ? Array.from(new Set(config.workspacePaths.map((p) => p.trim()).filter(Boolean)))
+      : [],
+    toolsEnabled: config.toolsEnabled !== false,
+    webSearchEnabled: config.webSearchEnabled !== false,
+    browserEnabled: config.browserEnabled !== false,
+    pushResultToWeChat: config.pushResultToWeChat !== false
+  }
+  store.set('remoteRelayConfig', sanitizedForDisk)
+  return { ...sanitizedForDisk, pairToken: token }
+}
+
+export function getAutomationTasks(): AutomationTask[] {
+  const list = store.get('automationTasks')
+  return Array.isArray(list) ? list : []
+}
+
+export function saveAutomationTask(task: AutomationTask): AutomationTask[] {
+  const list = [...getAutomationTasks()]
+  const idx = list.findIndex((t) => t.id === task.id)
+  const sanitized: AutomationTask = {
+    ...task,
+    name: (task.name || '未命名定时任务').trim(),
+    scheduleExpr: (task.scheduleExpr || '').trim(),
+    prompt: (task.prompt || '').trim(),
+    updatedAt: Date.now(),
+    createdAt: task.createdAt || Date.now()
+  }
+  if (idx >= 0) list[idx] = sanitized
+  else list.unshift(sanitized)
+  store.set('automationTasks', list)
+  return list
+}
+
+export function deleteAutomationTask(id: string): AutomationTask[] {
+  const next = getAutomationTasks().filter((t) => t.id !== id)
+  store.set('automationTasks', next)
+  return next
+}
+
+export function getAutomationLogs(): AutomationRunLog[] {
+  const list = store.get('automationLogs')
+  return Array.isArray(list) ? list : []
+}
+
+export function appendAutomationLog(log: AutomationRunLog): AutomationRunLog[] {
+  const next = [log, ...getAutomationLogs().filter((l) => l.id !== log.id)].slice(0, 60)
+  store.set('automationLogs', next)
+  return next
+}
+
+export function clearAutomationLogs(): boolean {
+  store.set('automationLogs', [])
+  return true
 }

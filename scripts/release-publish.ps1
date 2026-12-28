@@ -37,7 +37,7 @@ Write-Host "`n[2/7] 编译 Electron + Vite 生产包 (npm run build)..." -Foregr
 if ($LASTEXITCODE -ne 0) { throw "npm run build 失败" }
 
 if (-not $SkipTests) {
-  Write-Host "`n[3/7] 运行全量 9 套自动化测试..." -ForegroundColor Yellow
+  Write-Host "`n[3/7] 运行全量 10 套自动化测试..." -ForegroundColor Yellow
   $testScripts = @(
     'tests/core.test.ts',
     'tests/rag.test.ts',
@@ -47,7 +47,8 @@ if (-not $SkipTests) {
     'tests/v6-upgrades.test.ts',
     'tests/thinking-gpu.test.ts',
     'tests/security-hardening.test.ts',
-    'tests/codex-port-tools.test.ts'
+    'tests/codex-port-tools.test.ts',
+    'tests/v8-harness-automation.test.ts'
   )
   foreach ($ts in $testScripts) {
     Write-Host "  -> $ts" -ForegroundColor DarkCyan
@@ -149,11 +150,14 @@ if ($LASTEXITCODE -ne 0) { throw "远端原子部署失败" }
 Remove-Item $TarPath -Force -ErrorAction SilentlyContinue
 
 Write-Host "`n[7/7] 在线 HTTPS 冒烟验收..." -ForegroundColor Yellow
-$homeResp = Invoke-WebRequest -Uri 'https://studio.momostation.asia/' -UseBasicParsing -TimeoutSec 20
-$ymlResp  = Invoke-WebRequest -Uri 'https://studio.momostation.asia/releases/latest.yml' -UseBasicParsing -TimeoutSec 20
-$exeHead  = Invoke-WebRequest -Uri "https://studio.momostation.asia/releases/$RemoteExeName" -Method Head -UseBasicParsing -TimeoutSec 20
+$homeResp   = Invoke-WebRequest -Uri 'https://studio.momostation.asia/' -UseBasicParsing -TimeoutSec 20
+$remoteResp = Invoke-WebRequest -Uri 'https://studio.momostation.asia/remote/' -UseBasicParsing -TimeoutSec 20
+$relayResp  = Invoke-WebRequest -Uri 'https://studio.momostation.asia/api/remote/health' -UseBasicParsing -TimeoutSec 20
+$ymlResp    = Invoke-WebRequest -Uri 'https://studio.momostation.asia/releases/latest.yml' -UseBasicParsing -TimeoutSec 20
+$exeHead    = Invoke-WebRequest -Uri "https://studio.momostation.asia/releases/$RemoteExeName" -Method Head -UseBasicParsing -TimeoutSec 20
 
 Write-Host "  官网主页 : HTTP $($homeResp.StatusCode)" -ForegroundColor Green
+Write-Host "  微信派活 : HTTP $($remoteResp.StatusCode) | Relay: $($relayResp.Content)" -ForegroundColor Green
 Write-Host "  latest.yml: HTTP $($ymlResp.StatusCode) ($(($ymlResp.Content -split "`n")[0].Trim()))" -ForegroundColor Green
 Write-Host "  安装包HEAD: HTTP $($exeHead.StatusCode) ($($exeHead.Headers['Content-Length']) bytes)" -ForegroundColor Green
 Write-Host "`n============================================================" -ForegroundColor Green

@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useEffect } from 'react'
 import {
   BookOpen,
+  Clock,
   FolderOpen,
   Image as ImageIcon,
   Languages,
@@ -45,6 +46,9 @@ const McpPage = lazy(() =>
 const SkillsPage = lazy(() =>
   import('./components/SkillsPage').then((m) => ({ default: m.SkillsPage }))
 )
+const AutomationPage = lazy(() =>
+  import('./components/AutomationPage').then((m) => ({ default: m.AutomationPage }))
+)
 const FilesPage = lazy(() =>
   import('./components/FilesPage').then((m) => ({ default: m.FilesPage }))
 )
@@ -69,6 +73,7 @@ const PRIMARY_NAV: NavItem[] = [
   { id: 'knowledge', label: '知识库', icon: BookOpen },
   { id: 'mcp', label: '扩展工具', icon: Plug },
   { id: 'skills', label: '技能', icon: Sparkles },
+  { id: 'automation', label: '自动化', icon: Clock },
   { id: 'files', label: '文件', icon: FolderOpen }
 ]
 
@@ -151,6 +156,8 @@ function AppContent(): React.JSX.Element {
         return <McpPage />
       case 'skills':
         return <SkillsPage />
+      case 'automation':
+        return <AutomationPage />
       case 'files':
         return <FilesPage />
       case 'settings':

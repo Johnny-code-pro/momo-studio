@@ -150,6 +150,20 @@ export interface AdaptiveOpenAiStreamState {
   reqTopP: number | undefined
 }
 
+function requiresUnitIntervalTemperature(modelId: string): boolean {
+  const m = (modelId || '').toLowerCase()
+  return (
+    m.includes('sensenova') ||
+    m.includes('minimax') ||
+    m.includes('moonshot') ||
+    m.includes('kimi') ||
+    m.includes('glm-') ||
+    m.includes('claude') ||
+    m.includes('ernie') ||
+    m.includes('hunyuan')
+  )
+}
+
 export function createAdaptiveOpenAiStreamState(args: {
   providerType: ProviderType
   modelId: string
@@ -160,6 +174,10 @@ export function createAdaptiveOpenAiStreamState(args: {
   topP: number
 }): AdaptiveOpenAiStreamState {
   const isOllama = args.providerType === 'ollama'
+  let reqTemp = Number.isFinite(args.temperature) ? args.temperature : 0.7
+  if (requiresUnitIntervalTemperature(args.modelId) && (reqTemp > 1 || reqTemp < 0)) {
+    reqTemp = Math.min(0.95, Math.max(0.05, reqTemp))
+  }
   return {
     toolsActive: args.hasAnyTools,
     includeUsageOpt: true,
@@ -167,7 +185,7 @@ export function createAdaptiveOpenAiStreamState(args: {
     sendEnableThinking: !isOllama && isHybridEnableThinkingModel(args.modelId),
     sendOllamaThink: isOllama,
     sendOllamaGpuOpt: isOllama && args.ollamaFullGpu,
-    reqTemp: Number.isFinite(args.temperature) ? args.temperature : 0.7,
+    reqTemp,
     reqTopP: Number.isFinite(args.topP) && args.topP < 1 ? args.topP : undefined
   }
 }

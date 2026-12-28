@@ -248,6 +248,8 @@ export interface Assistant {
   allowShell?: boolean
   /** 是否默认开启联网搜索 */
   webSearchEnabled?: boolean
+  /** 是否开启内置可控浏览器（支持网页交互与截图视觉验收） */
+  browserEnabled?: boolean
   /** 本地知识库 RAG 检索 */
   kbEnabled?: boolean
   kbIds?: string[]
@@ -290,6 +292,124 @@ export interface TokenUsage {
   estimated?: boolean
 }
 
+export type PlanStepStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
+
+export interface PlanStep {
+  id: string
+  title: string
+  status: PlanStepStatus
+  note?: string
+}
+
+export interface AgentPlan {
+  goal: string
+  steps: PlanStep[]
+  updatedAt: number
+}
+
+export interface ManagedProcessInfo {
+  id: string
+  command: string
+  cwd: string
+  pid?: number
+  status: 'running' | 'exited' | 'killed' | 'error'
+  exitCode?: number | null
+  startedAt: number
+  endedAt?: number
+  detectedPorts: number[]
+  recentOutput: string
+}
+
+export interface AgentBrowserState {
+  open: boolean
+  visible: boolean
+  url: string
+  title: string
+  loading: boolean
+  lastScreenshotDataUrl?: string
+}
+
+export type WeChatPushChannel =
+  | 'none'
+  | 'serverchan'
+  | 'pushplus'
+  | 'wecom'
+  | 'feishu'
+  | 'dingtalk'
+  | 'webhook'
+
+export interface NotificationChannelConfig {
+  channel: WeChatPushChannel
+  /** Server酱 SendKey / PushPlus Token / 企微飞书钉钉或自定义 Webhook URL（主进程 DPAPI 加密） */
+  secretOrUrl: string
+  titlePrefix?: string
+  notifyOnTaskComplete: boolean
+}
+
+export type ScheduleKind = 'daily' | 'interval' | 'cron'
+
+export interface AutomationTask {
+  id: string
+  name: string
+  enabled: boolean
+  scheduleKind: ScheduleKind
+  /** daily: "08:30", interval: "60"（分钟）, cron: "30 8 * * 1-5" */
+  scheduleExpr: string
+  prompt: string
+  providerId: string
+  modelId: string
+  assistantId?: string
+  workspacePaths?: string[]
+  toolsEnabled?: boolean
+  webSearchEnabled?: boolean
+  browserEnabled?: boolean
+  pushToWeChat: boolean
+  lastRunAt?: number
+  lastStatus?: 'idle' | 'running' | 'success' | 'error'
+  lastSummary?: string
+  nextRunAt?: number
+  createdAt: number
+  updatedAt: number
+}
+
+export interface AutomationRunLog {
+  id: string
+  taskId: string
+  taskName: string
+  source: 'cron' | 'manual' | 'remote-wechat'
+  prompt: string
+  status: 'running' | 'success' | 'error'
+  output: string
+  pushed: boolean
+  pushMessage?: string
+  startedAt: number
+  endedAt?: number
+}
+
+export interface RemoteRelayConfig {
+  enabled: boolean
+  /** 默认 https://studio.momostation.asia */
+  serverUrl: string
+  /** 32 字节随机配对密钥（DPAPI 加密存主进程），供微信内专属遥控页鉴权 */
+  pairToken: string
+  providerId: string
+  modelId: string
+  workspacePaths: string[]
+  toolsEnabled: boolean
+  webSearchEnabled: boolean
+  browserEnabled: boolean
+  pushResultToWeChat: boolean
+}
+
+export interface RemoteRelayStatus {
+  connected: boolean
+  connecting: boolean
+  lastHeartbeatAt?: number
+  lastError?: string
+  mobileUrl: string
+  activeRemoteTaskId?: string
+}
+
 export interface ToolCallRecord {
   id: string
   name: string
@@ -297,6 +417,7 @@ export interface ToolCallRecord {
   status: 'running' | 'done' | 'error'
   result?: string
   diffPreview?: CodeDiffPreview
+  screenshotDataUrl?: string
 }
 
 export interface RagSource {
@@ -340,6 +461,8 @@ export interface MessageVersion {
   usage?: TokenUsage
   /** 本条回复实际生效的思考强度与协议回执（用于可视化验证是否生效） */
   reasoningApplied?: string
+  /** 本条回复期间 Agent 维护的任务规划板 */
+  plan?: AgentPlan
   createdAt: number
 }
 
@@ -357,6 +480,8 @@ export interface Message {
   attachments?: ChatAttachment[]
   /** 本条助手回复期间触发的工具调用记录 */
   toolEvents?: ToolCallRecord[]
+  /** 本条助手回复期间维护的任务规划板 */
+  plan?: AgentPlan
   /** 本条助手回复引用的知识库检索来源 */
   ragSources?: RagSource[]
   /** 本条助手回复引用的联网搜索来源 */
@@ -512,6 +637,7 @@ export interface ChatStreamParams {
   workspacePaths?: string[]
   allowShell?: boolean
   webSearchEnabled?: boolean
+  browserEnabled?: boolean
   latestUserQuery?: string
   mcpServerIds?: string[]
 }
@@ -522,6 +648,7 @@ export type ChatChunkEvent =
   | { type: 'meta'; reasoningApplied?: string; fallbackUsed?: string }
   | { type: 'usage'; usage: TokenUsage }
   | { type: 'web-sources'; sources: WebSearchSource[] }
+  | { type: 'plan-update'; plan: AgentPlan }
   | { type: 'tool-approval-request'; request: ToolApprovalRequest }
   | { type: 'tool-call'; toolCall: ToolCallRecord }
   | {
@@ -531,6 +658,7 @@ export type ChatChunkEvent =
       status: 'done' | 'error'
       result: string
       diffPreview?: CodeDiffPreview
+      screenshotDataUrl?: string
     }
   | { type: 'done' }
   | { type: 'stopped' }
@@ -652,6 +780,29 @@ export interface ElectronAPI {
   chatAbort: (reqId: string) => Promise<boolean>
   respondToolApproval: (approvalId: string, decision: ToolApprovalDecision) => Promise<boolean>
   onChatChunk: (reqId: string, callback: (event: ChatChunkEvent) => void) => () => void
+  // v0.8.0 后台进程管理
+  listProcesses: () => Promise<ManagedProcessInfo[]>
+  stopProcess: (processId: string) => Promise<{ ok: boolean; output: string }>
+  // v0.8.0 内置可控浏览器
+  getBrowserState: () => Promise<AgentBrowserState>
+  toggleBrowserWindow: (visible: boolean) => Promise<AgentBrowserState>
+  closeBrowserWindow: () => Promise<AgentBrowserState>
+  // v0.8.0 本地定时自动化 + 微信推送 + 远程派活中继
+  listAutomationTasks: () => Promise<AutomationTask[]>
+  saveAutomationTask: (task: AutomationTask) => Promise<AutomationTask[]>
+  deleteAutomationTask: (id: string) => Promise<AutomationTask[]>
+  runAutomationTaskNow: (id: string) => Promise<AutomationRunLog>
+  listAutomationLogs: () => Promise<AutomationRunLog[]>
+  clearAutomationLogs: () => Promise<boolean>
+  getNotificationConfig: () => Promise<NotificationChannelConfig>
+  saveNotificationConfig: (config: NotificationChannelConfig) => Promise<NotificationChannelConfig>
+  testNotification: (config: NotificationChannelConfig) => Promise<{ ok: boolean; message: string }>
+  getRemoteRelayConfig: () => Promise<RemoteRelayConfig>
+  saveRemoteRelayConfig: (config: RemoteRelayConfig) => Promise<RemoteRelayConfig>
+  regenerateRemotePairToken: () => Promise<RemoteRelayConfig>
+  getRemoteRelayStatus: () => Promise<RemoteRelayStatus>
+  reconnectRemoteRelay: () => Promise<RemoteRelayStatus>
+  onAutomationUpdated: (callback: () => void) => () => void
 }
 
 declare global {

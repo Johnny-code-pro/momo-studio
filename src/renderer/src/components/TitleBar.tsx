@@ -14,6 +14,7 @@ const VIEW_TITLES: Record<AppView, string> = {
   knowledge: '知识库',
   mcp: '扩展工具',
   skills: '技能',
+  automation: '自动化',
   files: '文件',
   settings: '设置'
 }

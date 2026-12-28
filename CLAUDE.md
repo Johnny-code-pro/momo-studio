@@ -36,11 +36,17 @@
   - **Token 用量费用看板 & 代码修改 Diff 预览卡片**：全协议采集真实 usage（缺省透明估算）并落盘展示，设置页提供今日 / 近 7 天 / 累计及分模型费用报表；`edit_file` / `write_file` 在执行前弹窗与执行后记录中均展示红绿行级代码 Diff 预览
   - **官方自动更新默认内置与一键发布脚本**：默认预置 `https://studio.momostation.asia/releases/` 更新源，新增 `scripts/release-publish.ps1` 一键编译、测试、打包并同步官网与更新源
 
-- ✅ **v0.7.0（端口检测引擎 + Codex 级原子编码工具 + 思考强度/显卡算力中心 + 极简单色视觉重构与全链路安全加固，当前版本）**：
+- ✅ **v0.7.0（端口检测引擎 + Codex 级原子编码工具 + 思考强度/显卡算力中心 + 极简单色视觉重构与全链路安全加固）**：
   - **全链路本机端口检测与体检（`src/main/portTools.ts`）**：支持 IPv4/IPv6 双栈占用检测、真实 `bind()` 识别 Windows Hyper-V 保留端口 (`EACCES`)、占用进程 PID/名称反查、空闲端口分配、本机 HTTP 健康探测；已接入代理连接前检测、本地 MCP 端口预检与设置页一键端口扫描面板
   - **Codex / WorkBuddy 级编码执行增强**：新增原子批量修改 `multi_edit_file`（带红绿行级 Diff 预览）、修改前自动快照与 `revert_last_edit` 一键回滚、只读 `git_inspect`、免弹窗端口工具（`check_port` / `find_free_port` / `list_listening_ports`），并在动态环境中自动感知工作区 `AGENTS.md` / `CLAUDE.md` / `.cursorrules`
   - **可视化思考强度与本机显卡算力中心**：四档思考强度（关/低/中/高）全协议映射与生效回执；本机 GPU/显存实测（`src/main/hardware.ts`）、Ollama `num_gpu=99`、云端故障本地显卡兜底；左侧栏升级为两层父子时间分组结构
   - **极简单色视觉与全链路安全加固**：桌面端与官网全面采用 Inter + Noto Sans SC 极简单色排版与苹果弹簧微动效；全链路 SSRF 防护（`src/main/urlSafety.ts`）、更新源强制 HTTPS、HTML/SVG 离线 CSP、划词窗导航白名单与 Nginx 全响应头加固
+
+- ✅ **v0.8.0（模型智力最大化引擎 + 任务规划板 + 后台进程管理 + 内置可控浏览器视觉验收 + 定时自动化与微信远程派活，当前版本）**：
+  - **Agent 智力最大化 Harness（`src/main/agentHarness.ts`）**：工具参数 JSON 自动容错修复（救活中转站与轻量模型）、死循环检测与战术纠偏守卫、OpenAI/Anthropic/Gemini 三协议长链路历史工具输出智能折叠（保留最近轮次与产出线索）、只读工具批量并行提速、严格模型温度自动钳制与执行铁律提示词
+  - **实时任务规划板 & 后台常驻进程管理（`src/main/processManager.ts`）**：新增 `update_plan` 实时进度清单卡片；新增 `start_process` / `read_process_output` / `stop_process` / `list_processes` 托管长驻开发服务并自动嗅探监听端口，退出软件自动清理子进程树
+  - **零重型依赖内置可控浏览器（`src/main/agentBrowser.ts`）**：复用 Electron 原生 Chromium 沙箱，支持 `browser_open` / `browser_snapshot`（`[1][2]` 元素编号）/ `browser_click` / `browser_type` / `browser_scroll` / `browser_screenshot`（视觉模型截图自检闭环 + 一键弹出窗口手动登录/围观），允许本机预览并严防内网与 `file://` 越界
+  - **本地定时自动化 + 微信直推 + 微信专属远程派活（`src/main/automation.ts` / `notifications.ts` / `agentRunner.ts`）**：纯 Node Cron 调度器（每天/间隔/5 段 Cron）、Server酱 / PushPlus / 企微 / 飞书 / 钉钉推送（DPAPI 加密）、以及零封号风险的微信内专属远程派活控制台（出站加密 HTTPS SSE 中继 `studio.momostation.asia/remote/`）
 
 ## 技术栈（未经用户同意不得更换或新增重型依赖）
 - Electron + electron-vite + React 18 + TypeScript（strict 模式）

@@ -3,6 +3,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import type { PermissionMode } from '../types'
+import { buildAgentExcellencePrompt } from './agentHarness'
 import { getUserDesktopPath, getUserDocumentsPath } from './tools'
 
 export interface RuntimeProbeResult {
@@ -238,7 +239,18 @@ const TOOL_BRIEF_DESCRIPTIONS: Record<string, string> = {
   check_port: 'check_port（检测本机端口占用/可绑定/HTTP 健康）',
   find_free_port: 'find_free_port（自动分配空闲可用本机端口）',
   list_listening_ports: 'list_listening_ports（查看本机已监听端口与进程）',
-  run_command: 'run_command（运行本机命令）',
+  run_command: 'run_command（运行本机一次性命令）',
+  start_process: 'start_process（启动后台常驻服务并嗅探端口）',
+  read_process_output: 'read_process_output（查看后台进程日志）',
+  stop_process: 'stop_process（停止后台进程释放端口）',
+  list_processes: 'list_processes（查看托管后台进程列表）',
+  update_plan: 'update_plan（拆解复杂任务步骤并实时更新进度板）',
+  browser_open: 'browser_open（内置浏览器打开网页或本机服务）',
+  browser_snapshot: 'browser_snapshot（提取网页正文与可交互元素编号）',
+  browser_click: 'browser_click（内置浏览器点击元素）',
+  browser_type: 'browser_type（内置浏览器输入并可回车提交）',
+  browser_scroll: 'browser_scroll（内置浏览器滚动页面）',
+  browser_screenshot: 'browser_screenshot（网页截图视觉自检）',
   web_search: 'web_search（实时联网搜索）',
   fetch_url: 'fetch_url（抓取网页正文）',
   update_memory: 'update_memory（更新跨会话长期记忆）'
@@ -249,6 +261,7 @@ export async function buildDynamicEnvironmentPrompt(args: {
   toolsEnabled: boolean
   allowShell: boolean
   webSearchEnabled?: boolean
+  browserEnabled?: boolean
   permissionMode?: PermissionMode
   mcpToolNames?: string[]
   /** 本轮实际注入给模型的完整工具名称列表（与 API tools 参数严格同源） */
@@ -327,6 +340,11 @@ export async function buildDynamicEnvironmentPrompt(args: {
         ? '已开启（本轮可调用 web_search 与 fetch_url 获取实时网页信息）'
         : '已关闭（本轮未注入联网工具；若用户询问实时新闻/在线信息，请如实提示用户点击输入框底部的「联网」按钮开启，切勿将此临时开关状态写入长期记忆）'
     }`,
+    `- 内置可控浏览器：${
+      args.browserEnabled
+        ? '已开启（可直接调用 browser_open / browser_snapshot / browser_click / browser_type / browser_screenshot 操作网页或视觉验收本地页面）'
+        : '未开启（如需交互式浏览网页或截图视觉自检，可提示用户点击输入框底部「浏览器」开关）'
+    }`,
     `- 本轮实际可用工具（与接口 tools 严格一致）：${builtinToolLabels.join('、') || '无'}${
       args.toolsEnabled && !args.allowShell ? '（注：run_command 当前未开启）' : ''
     }`
@@ -355,6 +373,16 @@ export async function buildDynamicEnvironmentPrompt(args: {
 
   if (args.mcpToolNames && args.mcpToolNames.length > 0) {
     lines.push(`- 已挂载 MCP 工具：${args.mcpToolNames.join(', ')}`)
+  }
+
+  const harnessRules = buildAgentExcellencePrompt({
+    toolsEnabled: Boolean(args.toolsEnabled && args.workspacePaths.length > 0),
+    allowShell: args.allowShell,
+    browserEnabled: Boolean(args.browserEnabled)
+  })
+  if (harnessRules) {
+    lines.push('')
+    lines.push(harnessRules)
   }
 
   lines.push('---')

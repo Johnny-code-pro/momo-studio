@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { db, ensureBuiltinSkillsSeeded, recoverInterruptedStreams } from '../db'
 import type {
+  AgentPlan,
   Assistant,
   ChatAttachment,
   ChatChunkEvent,
@@ -55,6 +56,7 @@ export type AppView =
   | 'knowledge'
   | 'mcp'
   | 'skills'
+  | 'automation'
   | 'files'
   | 'settings'
 
@@ -179,6 +181,7 @@ function toMessageVersion(msg: Message): MessageVersion {
     ...(msg.webSources && msg.webSources.length > 0 ? { webSources: msg.webSources } : {}),
     ...(msg.usage ? { usage: msg.usage } : {}),
     ...(msg.reasoningApplied ? { reasoningApplied: msg.reasoningApplied } : {}),
+    ...(msg.plan ? { plan: msg.plan } : {}),
     createdAt: msg.createdAt
   }
 }
@@ -244,6 +247,7 @@ interface StreamRuntime {
   webSources?: WebSearchSource[]
   usage?: TokenUsage
   reasoningApplied?: string
+  plan?: AgentPlan
   /** 重新生成或续写时的历史版本列表 */
   baseVersions?: MessageVersion[]
   /** 若为续写模式，更新指定版本索引而非追加新版本 */
@@ -1698,6 +1702,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         : {}),
       ...(runtime.usage ? { usage: runtime.usage } : {}),
       ...(runtime.reasoningApplied ? { reasoningApplied: runtime.reasoningApplied } : {}),
+      ...(runtime.plan ? { plan: runtime.plan } : {}),
       createdAt: Date.now()
     }
 
@@ -1733,6 +1738,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         : {}),
       ...(runtime.usage ? { usage: runtime.usage } : {}),
       ...(runtime.reasoningApplied ? { reasoningApplied: runtime.reasoningApplied } : {}),
+      ...(runtime.plan ? { plan: runtime.plan } : {}),
       ...versionPatch
     }
 
@@ -1859,6 +1865,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       webSources: ver.webSources,
       usage: ver.usage,
       reasoningApplied: ver.reasoningApplied,
+      plan: ver.plan,
       activeVersionIndex: versionIndex
     }
     await db.messages.update(messageId, patch)
@@ -2064,6 +2071,7 @@ async function startAssistantStream(args: {
                     ...(runtime.reasoningApplied
                       ? { reasoningApplied: runtime.reasoningApplied }
                       : {}),
+                    ...(runtime.plan ? { plan: runtime.plan } : {}),
                     ...(snapshotWeb ? { webSources: snapshotWeb } : {})
                   }
                 : m
@@ -2118,6 +2126,7 @@ async function startAssistantStream(args: {
         : {}),
       ...(runtime.usage ? { usage: runtime.usage } : {}),
       ...(runtime.reasoningApplied ? { reasoningApplied: runtime.reasoningApplied } : {}),
+      ...(runtime.plan ? { plan: runtime.plan } : {}),
       createdAt: Date.now()
     }
 
@@ -2153,6 +2162,7 @@ async function startAssistantStream(args: {
         : {}),
       ...(runtime.usage ? { usage: runtime.usage } : {}),
       ...(runtime.reasoningApplied ? { reasoningApplied: runtime.reasoningApplied } : {}),
+      ...(runtime.plan ? { plan: runtime.plan } : {}),
       ...(errorText ? { errorText } : {}),
       ...versionPatch
     }
@@ -2214,6 +2224,13 @@ async function startAssistantStream(args: {
       return
     }
 
+    if (event.type === 'plan-update') {
+      runtime.plan = event.plan
+      flushViewImmediate()
+      void db.messages.update(runtime.messageId, { plan: event.plan })
+      return
+    }
+
     if (event.type === 'tool-approval-request') {
       flushViewImmediate()
       set({ pendingApproval: event.request })
@@ -2234,7 +2251,8 @@ async function startAssistantStream(args: {
               ...te,
               status: event.status,
               result: event.result,
-              ...(event.diffPreview ? { diffPreview: event.diffPreview } : {})
+              ...(event.diffPreview ? { diffPreview: event.diffPreview } : {}),
+              ...(event.screenshotDataUrl ? { screenshotDataUrl: event.screenshotDataUrl } : {})
             }
           : te
       )
@@ -2300,6 +2318,7 @@ async function startAssistantStream(args: {
       workspacePaths: normalizedWorkspaces,
       allowShell: Boolean(assistant.allowShell),
       webSearchEnabled,
+      browserEnabled: Boolean(assistant.browserEnabled),
       latestUserQuery,
       mcpServerIds: assistant.mcpServerIds ?? []
     })
