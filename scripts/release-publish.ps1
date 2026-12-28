@@ -100,12 +100,13 @@ Write-Host "`n[5/7] 同步更新官网版本号、体积与 SHA-256..." -Foregro
 $SiteDataPath = Join-Path $WebRoot 'src\data\siteData.ts'
 if (Test-Path $SiteDataPath) {
   $content = Get-Content $SiteDataPath -Raw -Encoding UTF8
-  $content = [regex]::Replace($content, "version:\s*'[^']+'", "version: '$Version'", 1)
-  $content = [regex]::Replace($content, "releaseDate:\s*'[^']+'", "releaseDate: '$Today'", 1)
-  $content = [regex]::Replace($content, "installerName:\s*'[^']+'", "installerName: '$RemoteExeName'", 1)
-  $content = [regex]::Replace($content, "downloadUrl:\s*'/releases/[^']+'", "downloadUrl: '/releases/$RemoteExeName'", 1)
-  $content = [regex]::Replace($content, "sizeText:\s*'[^']+'", "sizeText: '$SizeText'", 1)
-  $content = [regex]::Replace($content, "sha256:\s*'[^']+'", "sha256: '$Sha256'", 1)
+  # 使用实例方法 Regex.Replace(input, replacement, count) 仅替换 RELEASE_INFO 首处匹配，避免污染历史更新日志
+  $content = ([regex]"version:\s*'[^']+'").Replace($content, "version: '$Version'", 1)
+  $content = ([regex]"releaseDate:\s*'[^']+'").Replace($content, "releaseDate: '$Today'", 1)
+  $content = ([regex]"installerName:\s*'[^']+'").Replace($content, "installerName: '$RemoteExeName'", 1)
+  $content = ([regex]"downloadUrl:\s*'/releases/[^']+'").Replace($content, "downloadUrl: '/releases/$RemoteExeName'", 1)
+  $content = ([regex]"sizeText:\s*'[^']+'").Replace($content, "sizeText: '$SizeText'", 1)
+  $content = ([regex]"sha256:\s*'[^']+'").Replace($content, "sha256: '$Sha256'", 1)
   [System.IO.File]::WriteAllText($SiteDataPath, $content, (New-Object System.Text.UTF8Encoding($false)))
   Write-Host "  已更新 $SiteDataPath" -ForegroundColor Green
 }
