@@ -1,8 +1,10 @@
-import type { BrowserWindow as ElectronBrowserWindow } from 'electron'
+import type { BrowserWindow as ElectronBrowserWindow, Session as ElectronSession } from 'electron'
+import { assertSafePublicHttpUrl, isLiterallyUnsafePublicUrl } from './urlSafety'
 import { fetchWebPageText } from './webSearch'
 
 const RENDER_WAIT_MS = 1500
 const TOTAL_TIMEOUT_MS = 12000
+const hardenedEphemeralSessions = new WeakSet<ElectronSession>()
 
 function normalizeExtractedText(raw: string, maxChars: number): string {
   const cleaned = raw
@@ -21,8 +23,13 @@ export async function fetchDynamicPageText(
   maxChars = 8000
 ): Promise<{ ok: boolean; output: string }> {
   const trimmed = url.trim()
-  if (!/^https?:\/\//i.test(trimmed)) {
-    return { ok: false, output: 'Error: 仅支持 http:// 或 https:// 开头的网页地址' }
+  try {
+    await assertSafePublicHttpUrl(trimmed)
+  } catch (err) {
+    return {
+      ok: false,
+      output: `Error: ${err instanceof Error ? err.message : '非法或受限的网页地址'}`
+    }
   }
 
   if (Boolean(process.versions?.electron)) {
@@ -46,16 +53,30 @@ export async function fetchDynamicPageText(
             }
           })
 
-          // 安全加固：禁止弹窗、禁止跳转到非 http(s) 协议（阻止 file:// 等重定向攻击）
+          // 安全加固：禁止弹窗、禁止跳转或重定向到非公开外网 URL（防 file:// 与 SSRF 重定向攻击）
           holder.win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
           holder.win.webContents.on('will-navigate', (navEvent, targetUrl) => {
-            if (!/^https?:\/\//i.test(targetUrl)) {
+            if (isLiterallyUnsafePublicUrl(targetUrl)) {
               navEvent.preventDefault()
             }
           })
-          holder.win.webContents.session.on('will-download', (dlEvent) => {
-            dlEvent.preventDefault()
+          holder.win.webContents.on('will-redirect', (navEvent, targetUrl) => {
+            if (isLiterallyUnsafePublicUrl(targetUrl)) {
+              navEvent.preventDefault()
+            }
           })
+
+          // 按 session 仅绑定一次，避免反复抓取引发监听器泄漏，并拒绝页面请求摄像头/定位/通知等权限
+          const ses = holder.win.webContents.session
+          if (!hardenedEphemeralSessions.has(ses)) {
+            hardenedEphemeralSessions.add(ses)
+            ses.on('will-download', (dlEvent) => {
+              dlEvent.preventDefault()
+            })
+            ses.setPermissionRequestHandler((_wc, _perm, callback) => {
+              callback(false)
+            })
+          }
 
           const loadAndExtract = async (): Promise<void> => {
             await holder.win!.loadURL(trimmed)

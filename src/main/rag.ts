@@ -7,9 +7,12 @@ import type {
   ParseAndEmbedResult,
   Provider,
   RagRetrieveResult,
-  RagSource
+  RagSource,
+  RerankConfig
 } from '../types'
-import { createOpenAIClient, formatOpenAIError } from './openaiClient'
+import { fetchDynamicPageText } from './dynamicFetch'
+import { createOpenAIClient, formatOpenAIError, normalizeBaseURL } from './openaiClient'
+import { proxiedFetch } from './proxy'
 
 async function loadMammoth(): Promise<typeof import('mammoth')> {
   const mod = await import('mammoth')
@@ -326,7 +329,7 @@ export function bm25Rank(
 
 export function buildRagContextBlock(
   ranked: Array<{ chunk: KnowledgeChunk; score: number }>,
-  mode: 'vector' | 'bm25',
+  mode: 'vector' | 'bm25' | 'rerank',
   maxContextChars = MAX_RAG_CONTEXT_CHARS
 ): { sources: RagSource[]; contextBlock: string } {
   if (ranked.length === 0) {
@@ -380,6 +383,68 @@ export function buildRagContextBlock(
   }
 }
 
+async function embedOrKeywordPackage(args: {
+  fileName: string
+  rawText: string
+  embeddingConfig: EmbeddingConfig
+  provider?: Provider
+}): Promise<ParseAndEmbedResult> {
+  const { fileName, rawText, embeddingConfig, provider } = args
+  const textChunks = splitTextIntoChunks(rawText, DEFAULT_CHUNK_SIZE, DEFAULT_CHUNK_OVERLAP)
+  if (textChunks.length === 0) {
+    return {
+      ok: false,
+      fileName,
+      chunks: [],
+      mode: 'keyword-only',
+      error: '内容为空或未能提取到有效文本'
+    }
+  }
+
+  const canUseEmbedding = Boolean(
+    provider &&
+      provider.type !== 'anthropic' &&
+      provider.type !== 'gemini' &&
+      embeddingConfig.model.trim() &&
+      (provider.type === 'ollama' || provider.apiKey.trim().length > 0)
+  )
+
+  if (!canUseEmbedding || !provider) {
+    return {
+      ok: true,
+      fileName,
+      chunks: textChunks.map((text, idx) => ({ chunkIndex: idx, text })),
+      mode: 'keyword-only',
+      warning:
+        '未配置可用的 Embedding 服务商或 API Key，已自动以本地关键词模式（BM25）入库，仍可正常检索。'
+    }
+  }
+
+  try {
+    const vectors = await embedTexts(provider, embeddingConfig.model.trim(), textChunks)
+    return {
+      ok: true,
+      fileName,
+      chunks: textChunks.map((text, idx) => ({
+        chunkIndex: idx,
+        text,
+        vector: vectors[idx]
+      })),
+      mode: 'vector',
+      embeddingModel: embeddingConfig.model.trim()
+    }
+  } catch (err) {
+    const formatted = formatOpenAIError(err)
+    return {
+      ok: true,
+      fileName,
+      chunks: textChunks.map((text, idx) => ({ chunkIndex: idx, text })),
+      mode: 'keyword-only',
+      warning: `Embedding 接口调用失败（${formatted.message}），已自动降级为本地关键词模式（BM25）入库。`
+    }
+  }
+}
+
 export async function parseAndEmbedDocument(args: {
   filePath: string
   embeddingConfig: EmbeddingConfig
@@ -390,57 +455,7 @@ export async function parseAndEmbedDocument(args: {
 
   try {
     const rawText = await parseDocumentFile(filePath)
-    const textChunks = splitTextIntoChunks(rawText, DEFAULT_CHUNK_SIZE, DEFAULT_CHUNK_OVERLAP)
-    if (textChunks.length === 0) {
-      return {
-        ok: false,
-        fileName,
-        chunks: [],
-        mode: 'keyword-only',
-        error: '文档内容为空或未能提取到有效文本'
-      }
-    }
-
-    const canUseEmbedding = Boolean(
-      provider &&
-        embeddingConfig.model.trim() &&
-        (provider.type === 'ollama' || provider.apiKey.trim().length > 0)
-    )
-
-    if (!canUseEmbedding || !provider) {
-      return {
-        ok: true,
-        fileName,
-        chunks: textChunks.map((text, idx) => ({ chunkIndex: idx, text })),
-        mode: 'keyword-only',
-        warning:
-          '未配置可用的 Embedding 服务商或 API Key，已自动以本地关键词模式（BM25）入库，仍可正常检索。'
-      }
-    }
-
-    try {
-      const vectors = await embedTexts(provider, embeddingConfig.model.trim(), textChunks)
-      return {
-        ok: true,
-        fileName,
-        chunks: textChunks.map((text, idx) => ({
-          chunkIndex: idx,
-          text,
-          vector: vectors[idx]
-        })),
-        mode: 'vector',
-        embeddingModel: embeddingConfig.model.trim()
-      }
-    } catch (err) {
-      const formatted = formatOpenAIError(err)
-      return {
-        ok: true,
-        fileName,
-        chunks: textChunks.map((text, idx) => ({ chunkIndex: idx, text })),
-        mode: 'keyword-only',
-        warning: `Embedding 接口调用失败（${formatted.message}），已自动降级为本地关键词模式（BM25）入库。`
-      }
-    }
+    return await embedOrKeywordPackage({ fileName, rawText, embeddingConfig, provider })
   } catch (err) {
     return {
       ok: false,
@@ -452,6 +467,133 @@ export async function parseAndEmbedDocument(args: {
   }
 }
 
+/** 抓取网页正文并切片入库（支持动态 SPA 页面与静态网页自动回退） */
+export async function parseAndEmbedWebUrl(args: {
+  url: string
+  embeddingConfig: EmbeddingConfig
+  provider?: Provider
+}): Promise<ParseAndEmbedResult> {
+  const trimmed = (args.url || '').trim()
+  let parsedUrl: URL
+  try {
+    parsedUrl = new URL(trimmed)
+    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+      throw new Error('仅支持 http:// 或 https:// 网页地址')
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      fileName: trimmed || '网页链接',
+      chunks: [],
+      mode: 'keyword-only',
+      error: err instanceof Error ? err.message : '无效的网页 URL'
+    }
+  }
+
+  const slug = `${parsedUrl.hostname}${parsedUrl.pathname === '/' ? '' : parsedUrl.pathname}`
+    .replace(/\/+$/, '')
+    .slice(0, 64)
+  const fallbackName = `[网页] ${slug}`
+
+  try {
+    const fetched = await fetchDynamicPageText(trimmed, 60_000)
+    if (!fetched.ok) {
+      return {
+        ok: false,
+        fileName: fallbackName,
+        chunks: [],
+        mode: 'keyword-only',
+        error: fetched.output.replace(/^Error:\s*/i, '') || '网页抓取失败'
+      }
+    }
+    const titleMatch = /^网页标题：(.+)$/m.exec(fetched.output)
+    const cleanTitle = titleMatch?.[1]?.trim().slice(0, 48)
+    const fileName = cleanTitle ? `[网页] ${cleanTitle}` : fallbackName
+    return await embedOrKeywordPackage({
+      fileName,
+      rawText: fetched.output,
+      embeddingConfig: args.embeddingConfig,
+      provider: args.provider
+    })
+  } catch (err) {
+    return {
+      ok: false,
+      fileName: fallbackName,
+      chunks: [],
+      mode: 'keyword-only',
+      error: err instanceof Error ? err.message : String(err)
+    }
+  }
+}
+
+/**
+ * 调用兼容 OpenAI / SiliconFlow / Jina / Cohere 标准的 `{baseURL}/rerank` 接口进行精排
+ */
+export async function rerankCandidates(args: {
+  query: string
+  candidates: Array<{ chunk: KnowledgeChunk; score: number }>
+  topK: number
+  rerankConfig: RerankConfig
+  provider: Provider
+}): Promise<Array<{ chunk: KnowledgeChunk; score: number }>> {
+  const { query, candidates, topK, rerankConfig, provider } = args
+  if (candidates.length === 0) return []
+
+  const base = normalizeBaseURL(provider.baseURL)
+  const url = base.endsWith('/rerank') ? base : `${base}/rerank`
+  const headers: Record<string, string> = {
+    'content-type': 'application/json'
+  }
+  if (provider.apiKey.trim()) {
+    headers['authorization'] = `Bearer ${provider.apiKey.trim()}`
+  }
+
+  const resp = await proxiedFetch(url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      model: rerankConfig.model.trim(),
+      query,
+      documents: candidates.map((c) => c.chunk.text),
+      top_n: Math.min(topK, candidates.length)
+    })
+  })
+
+  if (!resp.ok) {
+    const raw = await resp.text().catch(() => '')
+    throw new Error(`HTTP ${resp.status}: ${raw || resp.statusText}`)
+  }
+
+  const data = (await resp.json()) as {
+    results?: Array<{ index: number; relevance_score?: number; score?: number }>
+    data?: Array<{ index: number; relevance_score?: number; score?: number }>
+  }
+  const list = Array.isArray(data.results)
+    ? data.results
+    : Array.isArray(data.data)
+      ? data.data
+      : []
+
+  if (list.length === 0) {
+    return candidates.slice(0, topK)
+  }
+
+  return list
+    .filter((item) => typeof item.index === 'number' && candidates[item.index])
+    .map((item) => ({
+      chunk: candidates[item.index].chunk,
+      score: Number(
+        typeof item.relevance_score === 'number'
+          ? item.relevance_score
+          : typeof item.score === 'number'
+            ? item.score
+            : candidates[item.index].score
+      )
+    }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, topK)
+}
+
 export async function retrieveFromChunks(args: {
   query: string
   chunks: KnowledgeChunk[]
@@ -459,8 +601,10 @@ export async function retrieveFromChunks(args: {
   maxContextChars?: number
   embeddingConfig: EmbeddingConfig
   provider?: Provider
+  rerankConfig?: RerankConfig
+  rerankProvider?: Provider
 }): Promise<RagRetrieveResult> {
-  const { query, chunks, topK, embeddingConfig, provider } = args
+  const { query, chunks, topK, embeddingConfig, provider, rerankConfig, rerankProvider } = args
   const maxContextChars = args.maxContextChars ?? MAX_RAG_CONTEXT_CHARS
   const safeTopK = Math.max(1, Math.min(20, Math.floor(topK) || 5))
 
@@ -468,13 +612,28 @@ export async function retrieveFromChunks(args: {
     return { mode: 'bm25', sources: [], contextBlock: '' }
   }
 
+  const canRerank = Boolean(
+    rerankConfig?.enabled &&
+      rerankConfig.model.trim() &&
+      rerankProvider &&
+      (rerankProvider.type === 'ollama' || rerankProvider.apiKey.trim().length > 0)
+  )
+  // 启用 Rerank 时先扩大粗排召回池（3x topK，至少 15 条）再送精排模型重排
+  const recallK = canRerank ? Math.min(chunks.length, Math.max(safeTopK * 3, 15)) : safeTopK
+
   const vectorChunks = chunks.filter((c) => Array.isArray(c.vector) && c.vector.length > 0)
   const canUseVector = Boolean(
     vectorChunks.length > 0 &&
       provider &&
+      provider.type !== 'anthropic' &&
+      provider.type !== 'gemini' &&
       embeddingConfig.model.trim() &&
       (provider.type === 'ollama' || provider.apiKey.trim().length > 0)
   )
+
+  let primaryMode: 'vector' | 'bm25' = 'bm25'
+  let primaryRanked: Array<{ chunk: KnowledgeChunk; score: number }> = []
+  let warning: string | undefined
 
   if (canUseVector && provider) {
     try {
@@ -482,32 +641,46 @@ export async function retrieveFromChunks(args: {
       if (queryVec && queryVec.length > 0) {
         const compatible = vectorChunks.filter((c) => c.vector!.length === queryVec.length)
         if (compatible.length > 0) {
-          const ranked = compatible
+          primaryRanked = compatible
             .map((chunk) => ({
               chunk,
               score: cosineSimilarity(queryVec, chunk.vector!)
             }))
             .sort((a, b) => b.score - a.score)
-            .slice(0, safeTopK)
-
-          const { sources, contextBlock } = buildRagContextBlock(ranked, 'vector', maxContextChars)
-          return { mode: 'vector', sources, contextBlock }
+            .slice(0, recallK)
+          primaryMode = 'vector'
         }
       }
     } catch (err) {
       const formatted = formatOpenAIError(err)
-      const ranked = bm25Rank(query, chunks, safeTopK)
-      const { sources, contextBlock } = buildRagContextBlock(ranked, 'bm25', maxContextChars)
-      return {
-        mode: 'bm25',
-        sources,
-        contextBlock,
-        warning: `向量检索失败（${formatted.message}），已降级为本地 BM25 关键词检索`
-      }
+      warning = `向量检索失败（${formatted.message}），已降级为本地 BM25 关键词检索`
     }
   }
 
-  const ranked = bm25Rank(query, chunks, safeTopK)
-  const { sources, contextBlock } = buildRagContextBlock(ranked, 'bm25', maxContextChars)
-  return { mode: 'bm25', sources, contextBlock }
+  if (primaryRanked.length === 0) {
+    primaryRanked = bm25Rank(query, chunks, recallK)
+    primaryMode = 'bm25'
+  }
+
+  if (canRerank && rerankConfig && rerankProvider && primaryRanked.length > 1) {
+    try {
+      const reranked = await rerankCandidates({
+        query,
+        candidates: primaryRanked,
+        topK: safeTopK,
+        rerankConfig,
+        provider: rerankProvider
+      })
+      const { sources, contextBlock } = buildRagContextBlock(reranked, 'rerank', maxContextChars)
+      return { mode: 'rerank', sources, contextBlock, ...(warning ? { warning } : {}) }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      const rerankWarn = `Rerank 重排失败（${msg}），已自动回退粗排结果`
+      warning = warning ? `${warning}；${rerankWarn}` : rerankWarn
+    }
+  }
+
+  const finalRanked = primaryRanked.slice(0, safeTopK)
+  const { sources, contextBlock } = buildRagContextBlock(finalRanked, primaryMode, maxContextChars)
+  return { mode: primaryMode, sources, contextBlock, ...(warning ? { warning } : {}) }
 }

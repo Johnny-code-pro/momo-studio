@@ -1,4 +1,4 @@
-import { exec, type ChildProcess } from 'node:child_process'
+import { exec, execFile, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import os from 'node:os'
@@ -8,6 +8,12 @@ import type OpenAI from 'openai'
 import type { CreateDocxSpec } from './docxGenerator'
 import { fetchDynamicPageText } from './dynamicFetch'
 import { writeAssistantMemory } from './memory'
+import {
+  checkLocalPort,
+  findFreeLocalPort,
+  listLocalListeningPorts,
+  probeLocalHttpHealth
+} from './portTools'
 import type { CreatePptSpec } from './pptGenerator'
 import { performWebSearch } from './webSearch'
 
@@ -26,22 +32,86 @@ async function loadXlsx(): Promise<typeof import('xlsx')> {
 export const HIGH_RISK_TOOLS = new Set<string>([
   'write_file',
   'edit_file',
+  'multi_edit_file',
+  'revert_last_edit',
   'create_ppt',
   'create_docx',
   'create_excel',
   'run_command'
 ])
 
-/** 只读与记忆/联网工具（授权范围内免弹窗直接执行） */
+/** 只读与记忆/联网/端口诊断工具（授权范围内免弹窗直接执行） */
 export const READ_ONLY_OR_SAFE_TOOLS = new Set<string>([
   'list_dir',
   'read_file',
   'search_files',
   'read_document',
+  'git_inspect',
+  'check_port',
+  'find_free_port',
+  'list_listening_ports',
   'web_search',
   'fetch_url',
   'update_memory'
 ])
+
+/** 自动编辑前滚动快照栈（用于 revert_last_edit 一键安全回滚，最多保留 30 份） */
+interface FileEditSnapshot {
+  existed: boolean
+  content: string
+  savedAt: number
+}
+
+const MAX_EDIT_SNAPSHOTS = 30
+const fileEditSnapshots = new Map<string, FileEditSnapshot[]>()
+
+function snapshotKey(filePath: string): string {
+  const abs = path.resolve(filePath)
+  return process.platform === 'win32' ? abs.toLowerCase() : abs
+}
+
+async function recordPreEditSnapshot(targetPath: string): Promise<void> {
+  const key = snapshotKey(targetPath)
+  let snap: FileEditSnapshot
+  try {
+    const stat = await fs.stat(targetPath)
+    if (!stat.isFile() || stat.size > 4 * 1024 * 1024) return
+    const content = await fs.readFile(targetPath, 'utf-8')
+    snap = { existed: true, content, savedAt: Date.now() }
+  } catch {
+    snap = { existed: false, content: '', savedAt: Date.now() }
+  }
+  const stack = fileEditSnapshots.get(key) ?? []
+  stack.push(snap)
+  if (stack.length > 5) stack.shift()
+  fileEditSnapshots.set(key, stack)
+  if (fileEditSnapshots.size > MAX_EDIT_SNAPSHOTS) {
+    const oldestKey = fileEditSnapshots.keys().next().value
+    if (oldestKey) fileEditSnapshots.delete(oldestKey)
+  }
+}
+
+function runGitReadOnly(cwd: string, gitArgs: string[], timeoutMs = 8000): Promise<{ ok: boolean; output: string }> {
+  return new Promise((resolve) => {
+    execFile(
+      'git',
+      gitArgs,
+      { cwd, encoding: 'buffer', maxBuffer: 2 * 1024 * 1024, timeout: timeoutMs, windowsHide: true },
+      (err, stdoutBuf, stderrBuf) => {
+        const stdout = decodeShellBuffer(stdoutBuf).trim()
+        const stderr = decodeShellBuffer(stderrBuf).trim()
+        if (err) {
+          resolve({
+            ok: false,
+            output: `Error: git 执行失败（${stderr || err.message}）`
+          })
+          return
+        }
+        resolve({ ok: true, output: stdout || '(无输出)' })
+      }
+    )
+  })
+}
 
 const MAX_SEARCH_RESULTS = 50
 const MAX_DOCUMENT_CHARS = 8000
@@ -76,12 +146,16 @@ export function isCatastrophicCommand(command: string): boolean {
   const c = command.toLowerCase()
   const patterns = [
     /\bformat\s+[a-z]:/i,
+    /\bformat-volume\b/i,
+    /\bclear-disk\b/i,
     /\bdiskpart\b/i,
     /\bbcdedit\b/i,
     /\breg\s+delete\s+hklm/i,
     /\b(rd|rmdir)\s+.*(\/s|\/q).*(c:\\windows|c:\\program|c:\\$)/i,
-    /\brm\s+-rf\s+\/(\s|$)/i,
-    /\bshutdown\b/i,
+    /\bremove-item\b.*(c:\\windows|c:\\program|c:\\users\\[^\\]+\s*$)/i,
+    /\b(takeown|icacls)\b.*c:\\windows/i,
+    /\brm\s+-[a-z]*r[a-z]*f?\s+\/(\s|$)/i,
+    /\b(shutdown|stop-computer|restart-computer)\b/i,
     /\bcipher\s+\/w/i
   ]
   return patterns.some((re) => re.test(c))
@@ -457,7 +531,7 @@ export const WORKSPACE_TOOL_SCHEMAS: OpenAI.Chat.Completions.ChatCompletionTool[
     type: 'function',
     function: {
       name: 'edit_file',
-      description: '精确替换授权工作区内文件中的一段文本（old_text 必须精确匹配）。',
+      description: '精确替换授权工作区内文件中的一段文本（old_text 必须精确匹配；系统会自动留存修改前快照，可用 revert_last_edit 撤回）。',
       parameters: {
         type: 'object',
         properties: {
@@ -466,6 +540,132 @@ export const WORKSPACE_TOOL_SCHEMAS: OpenAI.Chat.Completions.ChatCompletionTool[
           new_text: { type: 'string', description: '替换后的新文本片段。' }
         },
         required: ['path', 'old_text', 'new_text']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'multi_edit_file',
+      description:
+        '原子批量修改同一个文件的多处片段（类似 Codex apply_patch）：先全部校验每一处 old_text 是否精确存在，全部匹配后才一次性落盘，若任意一处不匹配则零改动报错；自动留存快照支持 revert_last_edit 撤回。',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: '文件路径。' },
+          edits: {
+            type: 'array',
+            description: '要依次应用的替换项数组（每项包含 old_text 和 new_text）。',
+            items: {
+              type: 'object',
+              properties: {
+                old_text: { type: 'string' },
+                new_text: { type: 'string' }
+              },
+              required: ['old_text', 'new_text']
+            }
+          }
+        },
+        required: ['path', 'edits']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'revert_last_edit',
+      description: '撤回对指定文件的最近一次 write_file / edit_file / multi_edit_file 改动，恢复到修改前完整内容（若原为新建文件则安全移除）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: '要回滚的文件路径。' }
+        },
+        required: ['path']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'git_inspect',
+      description:
+        '只读查看授权工作区 Git 仓库状态（无需开启终端命令权限）：支持 status（工作树变更）、diff（未暂存或暂存区差异）、log（最近提交记录）与 branch（当前分支）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: {
+            type: 'string',
+            enum: ['status', 'diff', 'log', 'branch'],
+            description: '查看类型：status / diff / log / branch。'
+          },
+          path: {
+            type: 'string',
+            description: '可选工作区或子目录/文件路径，默认为主工作区根目录。'
+          },
+          staged: {
+            type: 'boolean',
+            description: '仅当 action=diff 时有效，true 查看暂存区 --cached 差异。'
+          },
+          limit: {
+            type: 'integer',
+            description: '仅当 action=log 时有效，返回最近提交条数（默认 10，最大 30）。'
+          }
+        },
+        required: ['action']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'check_port',
+      description:
+        '检测本机指定 TCP 端口（127.0.0.1 / ::1）是否已被占用、占用进程 PID 与名称、以及操作系统是否允许绑定（自动识别 Windows Hyper-V 保留端口 EACCES）；可选 probe_http 顺便验证本机 HTTP 服务是否返回 200。启动任何本地开发服务器前务必先调用本工具！',
+      parameters: {
+        type: 'object',
+        properties: {
+          port: { type: 'integer', description: '要检测的端口号（1 ~ 65535）。' },
+          host: { type: 'string', description: '本机地址，默认 127.0.0.1（仅限回环地址）。' },
+          probe_http: {
+            type: 'boolean',
+            description: '可选，设为 true 时同时发送本机 HTTP GET 探测服务健康状态。'
+          },
+          http_path: {
+            type: 'string',
+            description: '配合 probe_http 使用的请求路径，默认 "/"。'
+          }
+        },
+        required: ['port']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'find_free_port',
+      description:
+        '从指定起始端口开始自动扫描并返回下一个真正空闲且可绑定的本机安全端口（自动跳过被占用端口与 Windows 系统保留端口段）。需要启动本地服务或分配测试端口时直接调用。',
+      parameters: {
+        type: 'object',
+        properties: {
+          start_port: { type: 'integer', description: '起始端口号，默认 3000。' },
+          end_port: { type: 'integer', description: '最大搜索端口号，默认 65535。' }
+        },
+        required: []
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'list_listening_ports',
+      description: '列出当前本机正在监听的 TCP 端口清单及对应进程 PID / 名称，用于快速排查端口冲突与识别已运行的本地服务（如开发服务器、Ollama、代理端口等）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          limit: { type: 'integer', description: '最多返回条数，默认 40（上限 120）。' }
+        },
+        required: []
       }
     }
   },
@@ -625,7 +825,15 @@ function loadPdfParser(): PdfParseFn {
   throw new Error('无法加载 pdf-parse 解析器')
 }
 
+const MAX_RICH_DOC_BYTES = 25 * 1024 * 1024
+
 export async function readRichDocument(targetPath: string, displayPath: string): Promise<string> {
+  const stat = await fs.stat(targetPath)
+  if (stat.size > MAX_RICH_DOC_BYTES) {
+    throw new Error(
+      `文件体积过大（${(stat.size / (1024 * 1024)).toFixed(1)} MB > 25 MB 上限），已拒绝解析以防内存溢出`
+    )
+  }
   const ext = path.extname(targetPath).toLowerCase()
   const buffer = await fs.readFile(targetPath)
 
@@ -949,6 +1157,68 @@ export async function executeWorkspaceTool(
     return await fetchDynamicPageText(url, maxChars)
   }
 
+  // 免工作区只读诊断工具：本机端口检测、自动找空闲端口、列出已监听端口
+  if (name === 'check_port') {
+    const port = Number(args.port)
+    const host = typeof args.host === 'string' && args.host.trim() ? args.host.trim() : '127.0.0.1'
+    const probeHttp = Boolean(args.probe_http)
+    const httpPath = typeof args.http_path === 'string' && args.http_path.trim() ? args.http_path.trim() : '/'
+    try {
+      const status = await checkLocalPort(port, host)
+      const lines = [
+        `端口检测结果: ${status.message}`,
+        `in_use: ${status.inUse}`,
+        `bindable: ${status.bindable}`,
+        `latency_ms: ${status.latencyMs}`
+      ]
+      if (status.pid) lines.push(`pid: ${status.pid}`)
+      if (status.processName) lines.push(`process: ${status.processName}`)
+      if (status.errorCode) lines.push(`error_code: ${status.errorCode}`)
+      if (probeHttp) {
+        const httpRes = await probeLocalHttpHealth(status.port, httpPath)
+        lines.push(`http_health: ${httpRes.message}`)
+        if (httpRes.preview) lines.push(`http_preview: ${httpRes.preview}`)
+      }
+      return { ok: true, output: lines.join('\n') }
+    } catch (err) {
+      return { ok: false, output: `Error: ${err instanceof Error ? err.message : String(err)}` }
+    }
+  }
+
+  if (name === 'find_free_port') {
+    const startPort = args.start_port !== undefined ? Number(args.start_port) : 3000
+    const endPort = args.end_port !== undefined ? Number(args.end_port) : 65535
+    try {
+      const res = await findFreeLocalPort(startPort, endPort)
+      return {
+        ok: res.ok,
+        output: res.ok
+          ? `${res.message}\nport: ${res.port}\nchecked_count: ${res.checkedCount}`
+          : `Error: ${res.message}`
+      }
+    } catch (err) {
+      return { ok: false, output: `Error: ${err instanceof Error ? err.message : String(err)}` }
+    }
+  }
+
+  if (name === 'list_listening_ports') {
+    const limit = args.limit !== undefined ? Number(args.limit) : 40
+    const rows = await listLocalListeningPorts(limit)
+    if (rows.length === 0) {
+      return { ok: true, output: '当前未检测到本机监听中的 TCP 端口。' }
+    }
+    const formatted = rows
+      .map(
+        (r) =>
+          `:${r.port} (${r.address})${r.processName || r.pid ? ` — ${r.processName || '未知进程'} (PID ${r.pid ?? '?'})` : ''}`
+      )
+      .join('\n')
+    return {
+      ok: true,
+      output: truncateOutput(`本机监听端口（共 ${rows.length} 个）：\n${formatted}`, maxChars)
+    }
+  }
+
   const roots = normalizeWorkspaceRoots(options)
   if (roots.length === 0) {
     return { ok: false, output: 'Error: 当前助手尚未绑定任何授权工作目录' }
@@ -1040,6 +1310,14 @@ export async function executeWorkspaceTool(
       }
       const finalRel = relPath.toLowerCase().endsWith('.xlsx') ? relPath : `${relPath}.xlsx`
       const target = await resolveSafePath(realRoots, finalRel, allowOutsideOnce)
+      if (!allowOutsideOnce && isSystemProtectedPath(target)) {
+        throw new OutOfWorkspaceError(
+          finalRel,
+          target,
+          realRoots,
+          `系统核心目录受保护，禁止写入：${target}`
+        )
+      }
       const XLSX = await loadXlsx()
       const wb = XLSX.utils.book_new()
       for (let i = 0; i < sheets.length; i++) {
@@ -1091,6 +1369,12 @@ export async function executeWorkspaceTool(
       const lines = text.split(/\r?\n/)
       if (lines.length === 0) return { ok: true, output: '(空文件)' }
       const start = Math.max(1, Number(args.start_line) || 1)
+      if (start > lines.length) {
+        return {
+          ok: true,
+          output: `文件 ${relPath} 共 ${lines.length} 行，请求的起始行号 ${start} 超出文件末尾。`
+        }
+      }
       const end = Math.max(start, Number(args.end_line) || 200)
       const slice = lines.slice(start - 1, end)
       const numbered = slice.map((line, i) => `${start + i}: ${line}`).join('\n')
@@ -1133,10 +1417,19 @@ export async function executeWorkspaceTool(
         return { ok: false, output: 'Error: 缺少必填参数 path 或 content' }
       }
       const target = await resolveSafePath(realRoots, relPath, allowOutsideOnce)
+      if (!allowOutsideOnce && isSystemProtectedPath(target)) {
+        throw new OutOfWorkspaceError(
+          relPath,
+          target,
+          realRoots,
+          `系统核心目录受保护，禁止写入：${target}`
+        )
+      }
       await fs.mkdir(path.dirname(target), { recursive: true })
       if (!allowOutsideOnce) {
         await resolveSafePath(realRoots, relPath, false)
       }
+      await recordPreEditSnapshot(target)
       await fs.writeFile(target, content, 'utf-8')
       return {
         ok: true,
@@ -1152,6 +1445,14 @@ export async function executeWorkspaceTool(
         return { ok: false, output: 'Error: 缺少必填参数 path 或 old_text' }
       }
       const target = await resolveSafePath(realRoots, relPath, allowOutsideOnce)
+      if (!allowOutsideOnce && isSystemProtectedPath(target)) {
+        throw new OutOfWorkspaceError(
+          relPath,
+          target,
+          realRoots,
+          `系统核心目录受保护，禁止修改：${target}`
+        )
+      }
       const original = await fs.readFile(target, 'utf-8')
       if (!original.includes(oldText)) {
         return {
@@ -1159,9 +1460,121 @@ export async function executeWorkspaceTool(
           output: `Error: 在 ${relPath} 中未找到精确匹配的 old_text，请先 read_file 确认内容。`
         }
       }
-      const updated = original.replace(oldText, newText)
+      await recordPreEditSnapshot(target)
+      // 使用回调避免 newText 中包含 $& / $' / $$ 等字符被 String.replace 误解析破坏代码
+      const updated = original.replace(oldText, () => newText)
       await fs.writeFile(target, updated, 'utf-8')
       return { ok: true, output: `已成功修改文件: ${relPath}\n[GENERATED_FILE]: ${target}` }
+    }
+
+    if (name === 'multi_edit_file') {
+      const relPath = typeof args.path === 'string' ? args.path.trim() : ''
+      const rawEdits = Array.isArray(args.edits)
+        ? (args.edits as Array<{ old_text?: unknown; new_text?: unknown }>)
+        : []
+      if (!relPath || rawEdits.length === 0) {
+        return { ok: false, output: 'Error: multi_edit_file 需要必填参数 path 和非空 edits 数组' }
+      }
+      const target = await resolveSafePath(realRoots, relPath, allowOutsideOnce)
+      if (!allowOutsideOnce && isSystemProtectedPath(target)) {
+        throw new OutOfWorkspaceError(
+          relPath,
+          target,
+          realRoots,
+          `系统核心目录受保护，禁止修改：${target}`
+        )
+      }
+      const original = await fs.readFile(target, 'utf-8')
+      let working = original
+      for (let i = 0; i < rawEdits.length; i++) {
+        const oldText = typeof rawEdits[i]?.old_text === 'string' ? (rawEdits[i].old_text as string) : ''
+        const newText = typeof rawEdits[i]?.new_text === 'string' ? (rawEdits[i].new_text as string) : ''
+        if (!oldText) {
+          return {
+            ok: false,
+            output: `Error: multi_edit_file 第 ${i + 1} 项缺少有效 old_text，已原子中止（原文件未被改动）`
+          }
+        }
+        if (!working.includes(oldText)) {
+          return {
+            ok: false,
+            output: `Error: multi_edit_file 第 ${i + 1} 项未在 ${relPath} 中找到精确匹配，已原子中止（原文件未被改动）。请先 read_file 核对内容。`
+          }
+        }
+        working = working.replace(oldText, () => newText)
+      }
+      await recordPreEditSnapshot(target)
+      await fs.writeFile(target, working, 'utf-8')
+      return {
+        ok: true,
+        output: `已原子应用 ${rawEdits.length} 处修改到 ${relPath}（已自动留存回滚快照）\n[GENERATED_FILE]: ${target}`
+      }
+    }
+
+    if (name === 'revert_last_edit') {
+      const relPath = typeof args.path === 'string' ? args.path.trim() : ''
+      if (!relPath) return { ok: false, output: 'Error: revert_last_edit 缺少必填参数 path' }
+      const target = await resolveSafePath(realRoots, relPath, allowOutsideOnce)
+      if (!allowOutsideOnce && isSystemProtectedPath(target)) {
+        throw new OutOfWorkspaceError(
+          relPath,
+          target,
+          realRoots,
+          `系统核心目录受保护，禁止操作：${target}`
+        )
+      }
+      const key = snapshotKey(target)
+      const stack = fileEditSnapshots.get(key)
+      if (!stack || stack.length === 0) {
+        return {
+          ok: false,
+          output: `Error: 未找到 ${relPath} 的可回滚快照（仅支持撤回本次会话内经由 write_file / edit_file / multi_edit_file 产生的修改）`
+        }
+      }
+      const snap = stack.pop()!
+      if (snap.existed) {
+        await fs.writeFile(target, snap.content, 'utf-8')
+        return { ok: true, output: `已将 ${relPath} 回滚恢复至修改前快照（${snap.content.length} 字符）` }
+      }
+      await fs.unlink(target).catch(() => {})
+      return { ok: true, output: `已撤回新建文件 ${relPath}（原文件不存在，已安全移除）` }
+    }
+
+    if (name === 'git_inspect') {
+      const action = typeof args.action === 'string' ? args.action.trim().toLowerCase() : ''
+      if (!['status', 'diff', 'log', 'branch'].includes(action)) {
+        return { ok: false, output: 'Error: git_inspect 的 action 必须是 status / diff / log / branch 之一' }
+      }
+      const rawSubPath = typeof args.path === 'string' ? args.path.trim() : ''
+      let gitCwd = realRoots[0]
+      let targetFileForDiff = ''
+      if (rawSubPath && rawSubPath !== '.') {
+        const resolved = await resolveSafePath(realRoots, rawSubPath, allowOutsideOnce)
+        const st = await fs.stat(resolved).catch(() => null)
+        if (st?.isDirectory()) {
+          gitCwd = resolved
+        } else {
+          gitCwd = path.dirname(resolved)
+          targetFileForDiff = path.basename(resolved)
+        }
+      }
+
+      let gitArgs: string[]
+      if (action === 'status') {
+        gitArgs = ['status', '--short', '--branch']
+      } else if (action === 'branch') {
+        gitArgs = ['branch', '--show-current']
+      } else if (action === 'log') {
+        const limit = Math.max(1, Math.min(30, Math.floor(Number(args.limit) || 10)))
+        gitArgs = ['log', '-n', String(limit), '--oneline', '--decorate']
+      } else {
+        gitArgs = ['diff']
+        if (Boolean(args.staged)) gitArgs.push('--cached')
+        if (targetFileForDiff) gitArgs.push('--', targetFileForDiff)
+      }
+
+      const res = await runGitReadOnly(gitCwd, gitArgs)
+      return { ok: res.ok, output: truncateOutput(res.output, maxChars, `git ${action}`) }
     }
 
     if (name === 'run_command') {

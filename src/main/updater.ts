@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { UpdateConfig, UpdateStatusEvent } from '../types'
 import { getUpdateConfig, saveUpdateConfig } from './store'
+import { validateUpdateFeedUrl } from './urlSafety'
 
 let lastStatus: UpdateStatusEvent = { state: 'idle' }
 
@@ -15,7 +16,7 @@ function broadcastStatus(status: UpdateStatusEvent): void {
 }
 
 function configureFeedUrl(feedUrl: string): void {
-  const cleaned = feedUrl.trim()
+  const cleaned = validateUpdateFeedUrl(feedUrl, app.isPackaged)
   if (!cleaned) return
   autoUpdater.setFeedURL({
     provider: 'generic',

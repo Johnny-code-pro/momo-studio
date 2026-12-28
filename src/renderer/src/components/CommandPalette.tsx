@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { useAppStore } from '../../../store/useAppStore'
+import { ConfirmDialog } from './ConfirmDialog'
 
 interface CommandItem {
   id: string
@@ -79,6 +80,7 @@ function CommandPaletteBody(): React.JSX.Element {
   )
 
   const [query, setQuery] = useState('')
+  const [confirmFullAutoOpen, setConfirmFullAutoOpen] = useState(false)
 
   const items = useMemo<CommandItem[]>(() => {
     const closeAnd = (fn: () => void) => () => {
@@ -115,9 +117,9 @@ function CommandPaletteBody(): React.JSX.Element {
         id: 'act-perm-full',
         group: '权限模式',
         title: '切换到「全自动模式」',
-        subtitle: '放手掌柜：自主执行全流程任务',
+        subtitle: '放手掌柜：自主执行全流程任务（需二次确认）',
         icon: <Rocket className="h-4 w-4 text-amber-500" />,
-        onSelect: closeAnd(() => void setPermissionMode('full-auto'))
+        onSelect: () => setConfirmFullAutoOpen(true)
       },
       {
         id: 'act-theme',
@@ -247,51 +249,51 @@ function CommandPaletteBody(): React.JSX.Element {
   return (
     <div
       onClick={() => setCommandPaletteOpen(false)}
-      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/60 pt-20 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 pt-20 backdrop-blur-md"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xl dark:border-white/10 dark:bg-[#111728]"
+        className="apple-glass-modal w-full max-w-xl overflow-hidden rounded-[22px]"
       >
-        <div className="flex items-center gap-2.5 border-b border-slate-200/80 px-4 py-3 dark:border-white/[0.07]">
-          <Search className="h-4 w-4 text-indigo-500" />
+        <div className="flex items-center gap-3 border-b border-black/[0.06] px-4 py-3.5 dark:border-white/[0.08]">
+          <Search className="h-4.5 w-4.5 text-[#007AFF] dark:text-[#0A84FF]" />
           <input
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="输入关键词搜索助手、话题、功能或切换权限模式..."
-            className="flex-1 bg-transparent text-sm text-slate-900 placeholder-slate-400 focus:outline-none dark:text-slate-100 select-text"
+            placeholder="Spotlight · 搜索助手、话题、功能或切换权限模式..."
+            className="flex-1 bg-transparent text-[14.5px] text-zinc-900 placeholder-zinc-400 focus:outline-none dark:text-zinc-100 select-text"
           />
-          <kbd className="rounded border border-slate-200 px-1.5 py-0.5 font-mono text-[10px] text-slate-400 dark:border-white/10">
+          <kbd className="rounded-md border border-black/[0.08] bg-white/70 px-1.5 py-0.5 font-mono text-[10.5px] text-zinc-400 dark:border-white/10 dark:bg-white/[0.08]">
             ESC
           </kbd>
         </div>
 
         <div className="max-h-96 overflow-y-auto p-2">
           {filtered.length === 0 ? (
-            <div className="py-10 text-center text-xs text-slate-400">没有匹配的结果</div>
+            <div className="py-10 text-center text-xs text-zinc-400">没有匹配的结果</div>
           ) : (
             filtered.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={item.onSelect}
-                className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition hover:bg-indigo-50 dark:hover:bg-white/[0.06]"
+                className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition hover:bg-[#007AFF]/[0.09] dark:hover:bg-white/[0.08]"
               >
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 dark:bg-white/[0.06]">
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-black/[0.045] dark:bg-white/[0.08]">
                     {item.icon}
                   </div>
                   <div className="min-w-0">
-                    <div className="truncate text-xs font-medium text-slate-800 dark:text-slate-100">
+                    <div className="truncate text-[13.5px] font-medium text-zinc-800 dark:text-zinc-100">
                       {item.title}
                     </div>
                     {item.subtitle && (
-                      <div className="truncate text-[11px] text-slate-400">{item.subtitle}</div>
+                      <div className="truncate text-[11.5px] text-zinc-400">{item.subtitle}</div>
                     )}
                   </div>
                 </div>
-                <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] text-slate-500 dark:bg-white/[0.06] dark:text-slate-400">
+                <span className="shrink-0 rounded-md bg-black/[0.045] px-2 py-0.5 text-[10.5px] text-zinc-500 dark:bg-white/[0.07] dark:text-zinc-400">
                   {item.group}
                 </span>
               </button>
@@ -299,6 +301,22 @@ function CommandPaletteBody(): React.JSX.Element {
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmFullAutoOpen}
+        title="确认切换到全自动模式"
+        description={
+          '开启「全自动模式」后，AI 助手将在不逐次弹窗确认的情况下自动读写跨目录文件、生成文档并执行常规命令（仅拦截极端系统破坏指令）。确认开启吗？'
+        }
+        confirmLabel="确认开启全自动"
+        danger
+        onConfirm={() => {
+          setConfirmFullAutoOpen(false)
+          setCommandPaletteOpen(false)
+          void setPermissionMode('full-auto')
+        }}
+        onCancel={() => setConfirmFullAutoOpen(false)}
+      />
     </div>
   )
 }

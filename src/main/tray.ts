@@ -4,7 +4,16 @@ import { join } from 'path'
 import type { PermissionMode } from '../types'
 
 export interface TrayController {
-  updateShortcut: (accelerator: string) => { ok: boolean; error?: string }
+  updateShortcuts: (
+    mainAccelerator: string,
+    selectionEnabled: boolean,
+    selectionAccelerator: string
+  ) => {
+    ok: boolean
+    error?: string
+    selectionOk: boolean
+    selectionError?: string
+  }
   updateMenu: () => void
   destroy: () => void
 }
@@ -12,10 +21,13 @@ export interface TrayController {
 export interface TraySetupArgs {
   getWindow: () => BrowserWindow | null
   onShowOrCreate: () => void
+  onTriggerSelection: () => void
   onQuit: () => void
   getPermissionMode: () => PermissionMode
   setPermissionMode: (mode: PermissionMode) => void
   initialShortcut: string
+  initialSelectionEnabled: boolean
+  initialSelectionShortcut: string
 }
 
 const PERMISSION_OPTIONS: Array<{ label: string; mode: PermissionMode }> = [
@@ -28,10 +40,13 @@ export function setupTrayAndShortcut(args: TraySetupArgs): TrayController {
   const {
     getWindow,
     onShowOrCreate,
+    onTriggerSelection,
     onQuit,
     getPermissionMode,
     setPermissionMode,
-    initialShortcut
+    initialShortcut,
+    initialSelectionEnabled,
+    initialSelectionShortcut
   } = args
 
   const toggleWindow = (): void => {
@@ -62,6 +77,7 @@ export function setupTrayAndShortcut(args: TraySetupArgs): TrayController {
     const currentMode = getPermissionMode()
     const template: MenuItemConstructorOptions[] = [
       { label: '显示 / 隐藏 MoMo Studio', click: toggleWindow },
+      { label: '呼出全局划词助手', click: onTriggerSelection },
       { type: 'separator' },
       {
         label: 'Agent 权限等级',
@@ -83,25 +99,61 @@ export function setupTrayAndShortcut(args: TraySetupArgs): TrayController {
 
   updateMenu()
 
-  const updateShortcut = (accelerator: string): { ok: boolean; error?: string } => {
+  const updateShortcuts = (
+    mainAccelerator: string,
+    selectionEnabled: boolean,
+    selectionAccelerator: string
+  ): {
+    ok: boolean
+    error?: string
+    selectionOk: boolean
+    selectionError?: string
+  } => {
     globalShortcut.unregisterAll()
-    const acc = accelerator.trim()
-    if (!acc) return { ok: true }
-    try {
-      const registered = globalShortcut.register(acc, toggleWindow)
-      if (!registered) {
-        return { ok: false, error: `快捷键已被其他程序占用或格式无效：${acc}` }
+    let ok = true
+    let error: string | undefined
+    let selectionOk = true
+    let selectionError: string | undefined
+
+    const mainAcc = mainAccelerator.trim()
+    if (mainAcc) {
+      try {
+        const registered = globalShortcut.register(mainAcc, toggleWindow)
+        if (!registered) {
+          ok = false
+          error = `主窗口快捷键已被其他程序占用或格式无效：${mainAcc}`
+        }
+      } catch (err) {
+        ok = false
+        const detail = err instanceof Error ? err.message : String(err)
+        error = `主窗口快捷键格式无效：${mainAcc}（${detail}）`
       }
-      return { ok: true }
-    } catch (err) {
-      const detail = err instanceof Error ? err.message : String(err)
-      return { ok: false, error: `快捷键已被其他程序占用或格式无效：${acc}（${detail}）` }
     }
+
+    const selAcc = selectionAccelerator.trim()
+    if (selectionEnabled && selAcc) {
+      if (selAcc.toLowerCase() === mainAcc.toLowerCase()) {
+        selectionOk = false
+        selectionError = '划词助手快捷键不能与主窗口呼出快捷键相同'
+      } else {
+        try {
+          const registered = globalShortcut.register(selAcc, onTriggerSelection)
+          if (!registered) {
+            selectionOk = false
+            selectionError = `划词助手快捷键已被占用或格式无效：${selAcc}`
+          }
+        } catch (err) {
+          selectionOk = false
+          const detail = err instanceof Error ? err.message : String(err)
+          selectionError = `划词助手快捷键格式无效：${selAcc}（${detail}）`
+        }
+      }
+    }
+
+    return { ok, error, selectionOk, selectionError }
   }
 
-  if (initialShortcut.trim()) {
-    updateShortcut(initialShortcut)
-  }
+  updateShortcuts(initialShortcut, initialSelectionEnabled, initialSelectionShortcut)
 
   const destroy = (): void => {
     globalShortcut.unregisterAll()
@@ -111,5 +163,5 @@ export function setupTrayAndShortcut(args: TraySetupArgs): TrayController {
     tray = null
   }
 
-  return { updateShortcut, updateMenu, destroy }
+  return { updateShortcuts, updateMenu, destroy }
 }

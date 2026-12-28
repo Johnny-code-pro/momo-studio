@@ -27,14 +27,54 @@ const IGNORED_DIRS = new Set([
 
 const MAX_TREE_ENTRIES = 100
 const TREE_CACHE_TTL_MS = 15_000
+const MAX_PROJECT_RULES_CHARS = 2500
+const PROJECT_RULE_FILES = ['AGENTS.md', 'CLAUDE.md', '.cursorrules']
 
 let cachedProbe: RuntimeProbeResult | null = null
 let probePromise: Promise<RuntimeProbeResult> | null = null
 const workspaceTreeCache = new Map<string, { value: string; expiresAt: number }>()
+const projectRuleCache = new Map<string, { value: { file: string; content: string } | null; expiresAt: number }>()
 
 /** 文件写入或脚本执行后清理目录树缓存，避免读到过期目录结构 */
 export function invalidateWorkspaceTreeCache(): void {
   workspaceTreeCache.clear()
+  projectRuleCache.clear()
+}
+
+/** 自动发现工作区根目录下的项目规范文件（AGENTS.md / CLAUDE.md / .cursorrules，对标 Codex & WorkBuddy） */
+async function loadWorkspaceProjectRules(
+  workspacePaths: string[]
+): Promise<{ file: string; content: string } | null> {
+  const first = workspacePaths[0]?.trim()
+  if (!first) return null
+  const root = path.resolve(first)
+  const cacheKey = root.toLowerCase()
+  const cached = projectRuleCache.get(cacheKey)
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value
+  }
+
+  for (const name of PROJECT_RULE_FILES) {
+    const candidate = path.join(root, name)
+    try {
+      const stat = await fs.stat(candidate)
+      if (!stat.isFile() || stat.size === 0 || stat.size > 512 * 1024) continue
+      const raw = (await fs.readFile(candidate, 'utf-8')).trim()
+      if (!raw) continue
+      const trimmed =
+        raw.length > MAX_PROJECT_RULES_CHARS
+          ? `${raw.slice(0, MAX_PROJECT_RULES_CHARS)}\n...[规范文件超过 ${MAX_PROJECT_RULES_CHARS} 字已截断，完整内容可用 read_file 查看 ${name}]`
+          : raw
+      const result = { file: name, content: trimmed }
+      projectRuleCache.set(cacheKey, { value: result, expiresAt: Date.now() + TREE_CACHE_TTL_MS })
+      return result
+    } catch {
+      // try next candidate
+    }
+  }
+
+  projectRuleCache.set(cacheKey, { value: null, expiresAt: Date.now() + TREE_CACHE_TTL_MS })
+  return null
 }
 
 function probeCommand(cmd: string, timeoutMs = 4000): Promise<string | null> {
@@ -192,6 +232,12 @@ const TOOL_BRIEF_DESCRIPTIONS: Record<string, string> = {
   read_document: 'read_document（读 .pdf/.docx/.xlsx）',
   write_file: 'write_file（写文件）',
   edit_file: 'edit_file（局部修改文件）',
+  multi_edit_file: 'multi_edit_file（原子批量多段修改文件）',
+  revert_last_edit: 'revert_last_edit（撤回最近一次文件改动）',
+  git_inspect: 'git_inspect（只读查看 Git 状态/差异/提交）',
+  check_port: 'check_port（检测本机端口占用/可绑定/HTTP 健康）',
+  find_free_port: 'find_free_port（自动分配空闲可用本机端口）',
+  list_listening_ports: 'list_listening_ports（查看本机已监听端口与进程）',
   run_command: 'run_command（运行本机命令）',
   web_search: 'web_search（实时联网搜索）',
   fetch_url: 'fetch_url（抓取网页正文）',
@@ -207,6 +253,8 @@ export async function buildDynamicEnvironmentPrompt(args: {
   mcpToolNames?: string[]
   /** 本轮实际注入给模型的完整工具名称列表（与 API tools 参数严格同源） */
   injectedToolNames?: string[]
+  /** 可选：本机显卡与本地算力摘要 */
+  gpuSummary?: string
 }): Promise<string> {
   const probe = await getRuntimeProbeResult()
   const platformLabel =
@@ -242,6 +290,12 @@ export async function buildDynamicEnvironmentPrompt(args: {
               'read_document',
               'write_file',
               'edit_file',
+              'multi_edit_file',
+              'revert_last_edit',
+              'git_inspect',
+              'check_port',
+              'find_free_port',
+              'list_listening_ports',
               ...(args.allowShell ? ['run_command'] : [])
             ]
           : []),
@@ -263,6 +317,11 @@ export async function buildDynamicEnvironmentPrompt(args: {
     `- 当前本地时间：${new Date().toLocaleString('zh-CN', { hour12: false })}`,
     `- 当前安全权限模式：${PERMISSION_LABELS[permMode]}`,
     `- 可用本地运行时：${runtimeParts.join(' | ')}`,
+    ...(args.gpuSummary
+      ? [
+          `- 本机显卡与本地算力：${args.gpuSummary}（处理本地视频转码/图像处理/机器学习/数据分析或批量脚本时，可主动利用本机 CUDA/NVENC 或本地 Ollama GPU 加速）`
+        ]
+      : []),
     `- 联网搜索开关：${
       args.webSearchEnabled
         ? '已开启（本轮可调用 web_search 与 fetch_url 获取实时网页信息）'
@@ -277,10 +336,17 @@ export async function buildDynamicEnvironmentPrompt(args: {
     const resolvedRoots = args.workspacePaths.map((p) => path.resolve(p))
     lines.push(`- 已授权工作区（${resolvedRoots.length} 个）：${resolvedRoots.join(' ; ')}`)
     lines.push(
-      '- 执行准则（非常重要）：你具备真实动手能力！接到用户的制作 PPT/Word/Excel、查目录、读文档或处理工作区文件请求时，请直接调用上述可用工具交付完整成果，不要反问“选方案 A 还是 B”拖延执行；涉及删除文件（del/rm）务必先向用户说明待删路径并征求同意。严禁将临时工具开关或权限状态写入长期记忆 MEMORY.md。'
+      '- 执行准则（非常重要）：你具备真实动手能力！接到用户的制作 PPT/Word/Excel、查目录、读文档、写代码或处理工作区文件请求时，请直接调用上述可用工具交付完整成果，不要反问“选方案 A 还是 B”拖延执行。修改同一文件多处时优先使用原子级 multi_edit_file；改错可用 revert_last_edit 一键撤回；启动任何本地开发服务器/API 服务前，务必先调用 check_port 或 find_free_port 检测并规避端口冲突（防止 EADDRINUSE / Windows 保留端口 EACCES）；涉及删除文件（del/rm）务必先向用户说明待删路径并征求同意。严禁将临时工具开关或权限状态写入长期记忆 MEMORY.md。'
     )
 
-    const treeSummary = await buildWorkspaceTreeSummary(resolvedRoots)
+    const [treeSummary, projectRules] = await Promise.all([
+      buildWorkspaceTreeSummary(resolvedRoots),
+      loadWorkspaceProjectRules(resolvedRoots)
+    ])
+    if (projectRules) {
+      lines.push(`- 已自动读取工作区项目规范（${projectRules.file}，请严格遵守）：`)
+      lines.push(projectRules.content)
+    }
     if (treeSummary) {
       lines.push('- 工作区前 2 层目录结构：')
       lines.push(treeSummary)

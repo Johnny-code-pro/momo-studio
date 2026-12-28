@@ -2,6 +2,7 @@ import React from 'react'
 import { AlertTriangle, ShieldAlert, Wrench } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { useAppStore } from '../../../store/useAppStore'
+import { CodeDiffView } from './CodeDiffView'
 
 const RISK_TOOL_LABELS: Record<string, string> = {
   create_ppt: '生成 PPT 演示文稿 (create_ppt)',
@@ -33,26 +34,28 @@ export function ToolApprovalModal(): React.JSX.Element | null {
   )
   if (!pendingApproval) return null
 
-  const { toolCall, workspacePath, approvalKind, outsideTargetPath, reason } = pendingApproval
+  const { toolCall, workspacePath, approvalKind, outsideTargetPath, reason, diffPreview } =
+    pendingApproval
+  const effectiveDiff = diffPreview ?? toolCall.diffPreview
   const isOutside = approvalKind === 'outside-workspace'
   const isDestructive = approvalKind === 'destructive'
   const isCritical = isOutside || isDestructive
   const label = RISK_TOOL_LABELS[toolCall.name] || toolCall.name
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-md">
       <div
-        className={`w-full max-w-lg overflow-hidden rounded-2xl border bg-white shadow-2xl dark:bg-[#13192B] ${
-          isCritical
-            ? 'border-red-400/80 dark:border-red-600/70'
-            : 'border-amber-300/90 dark:border-amber-600/60'
+        className={`apple-glass-modal w-full ${
+          effectiveDiff ? 'max-w-2xl' : 'max-w-lg'
+        } overflow-hidden rounded-[22px] ${
+          isCritical ? 'ring-1 ring-red-400/50' : 'ring-1 ring-amber-400/40'
         }`}
       >
         <div
           className={`flex items-center gap-3 border-b px-5 py-4 ${
             isCritical
-              ? 'border-red-200 bg-red-50/90 dark:border-red-900/60 dark:bg-red-950/50'
-              : 'border-amber-200 bg-amber-50/90 dark:border-amber-900/60 dark:bg-amber-950/40'
+              ? 'border-red-500/15 bg-red-500/[0.07]'
+              : 'border-amber-500/15 bg-amber-500/[0.07]'
           }`}
         >
           <div
@@ -71,7 +74,7 @@ export function ToolApprovalModal(): React.JSX.Element | null {
             )}
           </div>
           <div>
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <h2 className="text-[14.5px] font-semibold text-zinc-900 dark:text-zinc-100">
               {isDestructive
                 ? '高危删除 / 系统指令拦截'
                 : isOutside
@@ -95,12 +98,12 @@ export function ToolApprovalModal(): React.JSX.Element | null {
 
         <div className="p-5 space-y-3 text-xs select-text">
           <div>
-            <span className="font-medium text-slate-500 dark:text-slate-400">请求工具：</span>
-            <span className="font-semibold text-slate-900 dark:text-slate-100">{label}</span>
+            <span className="font-medium text-zinc-500 dark:text-zinc-400">请求工具：</span>
+            <span className="font-semibold text-zinc-900 dark:text-zinc-100">{label}</span>
           </div>
 
           {isOutside && outsideTargetPath && (
-            <div className="rounded-xl border border-red-200 bg-red-50/70 px-3 py-2 dark:border-red-900/60 dark:bg-red-950/40">
+            <div className="rounded-xl border border-red-200/80 bg-red-50/70 px-3 py-2 dark:border-red-900/60 dark:bg-red-950/40">
               <div className="font-medium text-red-700 dark:text-red-300">工作区外目标路径：</div>
               <div className="mt-0.5 font-mono text-red-800 break-all dark:text-red-200">
                 {outsideTargetPath}
@@ -109,25 +112,34 @@ export function ToolApprovalModal(): React.JSX.Element | null {
           )}
 
           <div>
-            <span className="font-medium text-slate-500 dark:text-slate-400">已授权工作区：</span>
-            <span className="font-mono text-slate-700 break-all dark:text-slate-300">
+            <span className="font-medium text-zinc-500 dark:text-zinc-400">已授权工作区：</span>
+            <span className="font-mono text-zinc-700 break-all dark:text-zinc-300">
               {workspacePath}
             </span>
           </div>
 
-          <div>
-            <div className="mb-1 font-medium text-slate-500 dark:text-slate-400">完整参数：</div>
-            <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-xl bg-[#0D1117] p-3 font-mono text-xs text-slate-100">
-              {formatArgs(toolCall.arguments)}
-            </pre>
-          </div>
+          {effectiveDiff ? (
+            <div>
+              <div className="mb-1.5 font-medium text-zinc-500 dark:text-zinc-400">
+                代码变更 Diff 预览（红删 / 绿增）：
+              </div>
+              <CodeDiffView diff={effectiveDiff} />
+            </div>
+          ) : (
+            <div>
+              <div className="mb-1 font-medium text-zinc-500 dark:text-zinc-400">完整参数：</div>
+              <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-xl bg-[#16171D] p-3 font-mono text-xs text-zinc-100">
+                {formatArgs(toolCall.arguments)}
+              </pre>
+            </div>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200/80 bg-slate-50/90 px-5 py-3.5 dark:border-white/[0.06] dark:bg-[#0D1220]">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-black/[0.06] bg-black/[0.02] px-5 py-3.5 dark:border-white/[0.08] dark:bg-white/[0.02]">
           <button
             type="button"
             onClick={() => void respondToolApproval('deny')}
-            className="rounded-xl border border-red-300 bg-white px-3.5 py-2 text-xs font-medium text-red-600 transition hover:bg-red-50 dark:border-red-800/70 dark:bg-transparent dark:text-red-400 dark:hover:bg-red-950/40"
+            className="rounded-xl border border-red-300/80 bg-white/80 px-3.5 py-2 text-xs font-medium text-red-600 transition hover:bg-red-50 dark:border-red-800/70 dark:bg-transparent dark:text-red-400 dark:hover:bg-red-950/40"
           >
             拒绝
           </button>
@@ -136,7 +148,7 @@ export function ToolApprovalModal(): React.JSX.Element | null {
             <button
               type="button"
               onClick={() => void respondToolApproval('allow-session')}
-              className="rounded-xl border border-indigo-300 bg-indigo-50 px-3.5 py-2 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-500/40 dark:bg-indigo-500/15 dark:text-indigo-300"
+              className="rounded-xl border border-[#007AFF]/25 bg-[#007AFF]/[0.09] px-3.5 py-2 text-xs font-medium text-[#0066D6] transition hover:bg-[#007AFF]/[0.15] dark:border-[#0A84FF]/35 dark:bg-[#0A84FF]/15 dark:text-[#64B5FF]"
             >
               本次会话允许此类
             </button>
@@ -145,8 +157,10 @@ export function ToolApprovalModal(): React.JSX.Element | null {
           <button
             type="button"
             onClick={() => void respondToolApproval('allow-once')}
-            className={`rounded-xl px-4 py-2 text-xs font-medium text-white shadow-sm transition ${
-              isCritical ? 'bg-red-600 hover:bg-red-700' : 'bg-indigo-600 hover:bg-indigo-700'
+            className={`rounded-xl px-4 py-2 text-xs font-medium text-white transition ${
+              isCritical
+                ? 'bg-[#FF3B30] hover:bg-[#E02E24] dark:bg-[#FF453A]'
+                : 'apple-btn-primary'
             }`}
           >
             {isOutside ? '允许本次访问' : isDestructive ? '已知晓风险，允许一次' : '允许一次'}

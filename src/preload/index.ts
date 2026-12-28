@@ -6,11 +6,15 @@ import type {
   ElectronAPI,
   EmbeddingConfig,
   ImageGenerateInput,
+  LocalGpuConfig,
   McpServerConfig,
+  NetworkProxyConfig,
   PermissionMode,
   Provider,
   ProviderEndpointInput,
   RagRetrieveInput,
+  RerankConfig,
+  SelectionPopupPayload,
   ToolApprovalDecision,
   UpdateConfig,
   UpdateStatusEvent,
@@ -48,6 +52,40 @@ const api: ElectronAPI = {
   getDesktopBehaviorConfig: () => ipcRenderer.invoke('app:getDesktopBehaviorConfig'),
   saveDesktopBehaviorConfig: (config: DesktopBehaviorConfig) =>
     ipcRenderer.invoke('app:saveDesktopBehaviorConfig', config),
+  getProxyConfig: () => ipcRenderer.invoke('network:getProxyConfig'),
+  saveProxyConfig: (config: NetworkProxyConfig) =>
+    ipcRenderer.invoke('network:saveProxyConfig', config),
+  testProxy: (config: NetworkProxyConfig) => ipcRenderer.invoke('network:testProxy', config),
+  scanLocalPorts: () => ipcRenderer.invoke('network:scanLocalPorts'),
+  checkLocalPort: (port: number, host?: string) =>
+    ipcRenderer.invoke('network:checkPort', port, host),
+  getLocalHardwareInfo: (forceRefresh?: boolean) =>
+    ipcRenderer.invoke('hardware:getInfo', forceRefresh),
+  getLocalGpuConfig: () => ipcRenderer.invoke('hardware:getGpuConfig'),
+  saveLocalGpuConfig: (config: LocalGpuConfig) =>
+    ipcRenderer.invoke('hardware:saveGpuConfig', config),
+  pullOllamaModel: (modelName: string) => ipcRenderer.invoke('hardware:pullOllamaModel', modelName),
+  openSelectionPopup: (sampleText?: string) => ipcRenderer.invoke('selection:open', sampleText),
+  closeSelectionPopup: () => ipcRenderer.invoke('selection:close'),
+  sendSelectionToMainChat: (prompt: string) => ipcRenderer.invoke('selection:sendToChat', prompt),
+  onSelectionPayload: (callback: (payload: SelectionPopupPayload) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: SelectionPopupPayload): void => {
+      callback(payload)
+    }
+    ipcRenderer.on('selection:payload', listener)
+    return () => {
+      ipcRenderer.removeListener('selection:payload', listener)
+    }
+  },
+  onSelectionInjectPrompt: (callback: (prompt: string) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, prompt: string): void => {
+      callback(prompt)
+    }
+    ipcRenderer.on('selection:injectPrompt', listener)
+    return () => {
+      ipcRenderer.removeListener('selection:injectPrompt', listener)
+    }
+  },
   listRecentFiles: (workspacePaths: string[]) =>
     ipcRenderer.invoke('files:listRecent', workspacePaths),
   generateImage: (input: ImageGenerateInput) => ipcRenderer.invoke('images:generate', input),
@@ -64,7 +102,10 @@ const api: ElectronAPI = {
   getEmbeddingConfig: () => ipcRenderer.invoke('rag:getEmbeddingConfig'),
   saveEmbeddingConfig: (config: EmbeddingConfig) =>
     ipcRenderer.invoke('rag:saveEmbeddingConfig', config),
+  getRerankConfig: () => ipcRenderer.invoke('rag:getRerankConfig'),
+  saveRerankConfig: (config: RerankConfig) => ipcRenderer.invoke('rag:saveRerankConfig', config),
   parseAndEmbedFile: (filePath: string) => ipcRenderer.invoke('rag:parseAndEmbedFile', filePath),
+  parseAndEmbedUrl: (url: string) => ipcRenderer.invoke('rag:parseAndEmbedUrl', url),
   retrieveRag: (input: RagRetrieveInput) => ipcRenderer.invoke('rag:retrieve', input),
   listMcpServers: () => ipcRenderer.invoke('mcp:listServers'),
   saveMcpServer: (server: McpServerConfig) => ipcRenderer.invoke('mcp:saveServer', server),

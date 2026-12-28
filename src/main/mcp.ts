@@ -6,6 +6,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type OpenAI from 'openai'
 import type { McpServerConfig, McpTestResult, McpToolSummary } from '../types'
 import { formatFriendlyError } from '../utils/errorMessages'
+import { checkLocalPort } from './portTools'
 
 const MCP_CONNECT_TIMEOUT_MS = 15_000
 
@@ -39,7 +40,7 @@ function buildConfigKey(server: McpServerConfig): string {
 
 async function createMcpConnection(server: McpServerConfig): Promise<ActiveMcpConnection> {
   const client = new Client(
-    { name: 'momo-studio', version: '0.4.0' },
+    { name: 'momo-studio', version: '0.6.0' },
     { capabilities: {} }
   )
 
@@ -90,6 +91,19 @@ async function createMcpConnection(server: McpServerConfig): Promise<ActiveMcpCo
     }
     if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
       throw new Error(`不支持的协议 ${parsedUrl.protocol}，仅支持 http:// 或 https://`)
+    }
+
+    // 针对本机 MCP 服务（localhost / 127.0.0.1 / ::1）提前做快速 TCP 端口连通检查，避免白等 15 秒超时
+    const hostLower = parsedUrl.hostname.toLowerCase()
+    if (hostLower === 'localhost' || hostLower === '127.0.0.1' || hostLower === '::1' || hostLower === '[::1]') {
+      const port = Number(parsedUrl.port) || (parsedUrl.protocol === 'https:' ? 443 : 80)
+      const cleanHost = hostLower === '[::1]' ? '::1' : hostLower
+      const check = await checkLocalPort(port, cleanHost, { timeoutMs: 500, includeOwner: false })
+      if (!check.inUse) {
+        throw new Error(
+          `本地 MCP 服务端口 ${parsedUrl.hostname}:${port} 未在监听，请先启动对应的本地 MCP 服务进程再重试。`
+        )
+      }
     }
 
     const requestInit: RequestInit | undefined =

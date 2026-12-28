@@ -266,40 +266,44 @@ export function McpPage(): React.JSX.Element {
   }
 
   return (
-    <div className="flex h-full w-full bg-[#F6F7FB] dark:bg-[#0B0F1A]">
+    <div className="flex h-full w-full bg-transparent">
       {/* 左侧 MCP 服务列表 */}
-      <aside className="flex w-72 shrink-0 flex-col border-r border-slate-200/80 bg-white/95 dark:border-white/[0.06] dark:bg-[#0F1422]">
-        <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 px-4 py-4 dark:border-white/[0.06]">
+      <aside className="apple-glass-sidebar flex w-72 shrink-0 flex-col">
+        <div className="flex items-center justify-between gap-2 border-b border-black/[0.06] px-4 py-4 dark:border-white/[0.07]">
           <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-500 to-emerald-600 text-white shadow-sm">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#007AFF]/12 text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]">
               <Plug className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-sm font-bold text-slate-900 dark:text-white">MCP 服务</h1>
-              <p className="text-[11px] text-slate-400">共 {mcpServers.length} 个服务</p>
+              <h1 className="text-[15px] font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">
+                MCP 服务
+              </h1>
+              <p className="text-[11.5px] text-[#86868B] dark:text-[#98989D]">
+                共 {mcpServers.length} 个服务
+              </p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => void handleAddTemplate()}
-            className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-gradient-to-r from-teal-500 to-emerald-600 px-2.5 py-1.5 text-xs font-medium text-white shadow-sm transition hover:from-teal-600 hover:to-emerald-700"
+            className="apple-btn-primary inline-flex shrink-0 items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium transition"
           >
             <Plus className="h-3.5 w-3.5" />
             新建
           </button>
         </div>
 
-        <div className="border-b border-slate-200/80 px-3 py-3 dark:border-white/[0.06]">
-          <div className="mb-2 text-[11px] font-medium text-slate-400">快捷模板一键添加</div>
+        <div className="border-b border-black/[0.06] px-3 py-3 dark:border-white/[0.07]">
+          <div className="mb-2 text-[11px] font-medium text-[#86868B]">快捷模板一键添加</div>
           <div className="flex flex-col gap-1.5">
             {mcpTemplates.map((tpl) => (
               <button
                 key={tpl.label}
                 type="button"
                 onClick={() => void handleAddTemplate(tpl.config, tpl.kind)}
-                className="flex items-center gap-1.5 rounded-xl border border-slate-200/80 bg-slate-50 px-2.5 py-1.5 text-left text-[11px] text-slate-700 transition hover:border-teal-400/60 hover:bg-teal-50/60 dark:border-white/[0.07] dark:bg-white/[0.04] dark:text-slate-200 dark:hover:border-teal-500/40 dark:hover:bg-teal-500/10"
+                className="flex items-center gap-1.5 rounded-xl border border-black/[0.07] bg-white/60 px-2.5 py-1.5 text-left text-[11.5px] text-[#3A3A3C] transition hover:border-[#007AFF]/45 hover:bg-white/95 hover:text-[#007AFF] dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-[#E5E5EA] dark:hover:border-[#0A84FF]/45 dark:hover:bg-white/[0.1] dark:hover:text-[#64D2FF]"
               >
-                <Plus className="h-3 w-3 shrink-0 text-teal-600 dark:text-teal-400" />
+                <Plus className="h-3 w-3 shrink-0 text-[#007AFF] dark:text-[#64D2FF]" />
                 <span className="truncate">{tpl.label}</span>
               </button>
             ))}
@@ -308,7 +312,7 @@ export function McpPage(): React.JSX.Element {
 
         <div className="flex-1 space-y-1 overflow-y-auto p-2">
           {mcpServers.length === 0 ? (
-            <div className="px-3 py-10 text-center text-xs leading-relaxed text-slate-400">
+            <div className="px-3 py-10 text-center text-xs leading-relaxed text-[#86868B]">
               暂无 MCP 服务。点击上方模板或「新建」接入外部工具生态。
             </div>
           ) : (
@@ -337,8 +341,8 @@ export function McpPage(): React.JSX.Element {
                   onClick={() => setSelectedId(s.id)}
                   className={`group flex cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2.5 transition ${
                     active
-                      ? 'bg-teal-50 text-teal-700 ring-1 ring-teal-200/80 dark:bg-teal-500/15 dark:text-teal-300 dark:ring-teal-500/30'
-                      : 'text-slate-700 hover:bg-slate-100/80 dark:text-slate-300 dark:hover:bg-white/[0.05]'
+                      ? 'bg-[#007AFF]/12 text-[#007AFF] ring-1 ring-[#007AFF]/25 dark:bg-[#0A84FF]/20 dark:text-[#64D2FF] dark:ring-[#0A84FF]/35'
+                      : 'text-[#3A3A3C] hover:bg-black/[0.045] dark:text-[#E5E5EA] dark:hover:bg-white/[0.06]'
                   }`}
                 >
                   <div className="min-w-0">
@@ -347,9 +351,9 @@ export function McpPage(): React.JSX.Element {
                         title={statusTitle}
                         className={`h-2 w-2 shrink-0 rounded-full ${dotClass}`}
                       />
-                      <span className="truncate text-sm font-medium">{s.name}</span>
+                      <span className="truncate text-[13.5px] font-medium">{s.name}</span>
                     </div>
-                    <div className="truncate text-[11px] text-slate-400">
+                    <div className="truncate text-[11px] text-[#86868B] dark:text-[#98989D]">
                       {s.transport.toUpperCase()} ·{' '}
                       {isFailed
                         ? '连接异常'
@@ -364,7 +368,7 @@ export function McpPage(): React.JSX.Element {
                       e.stopPropagation()
                       setPendingDeleteServer(s)
                     }}
-                    className="hidden shrink-0 rounded-lg p-1 text-slate-400 transition hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/15 group-hover:block"
+                    className="hidden shrink-0 rounded-lg p-1 text-[#86868B] transition hover:bg-red-500/10 hover:text-[#FF3B30] group-hover:block"
                     title="删除 MCP 服务"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -375,11 +379,11 @@ export function McpPage(): React.JSX.Element {
           )}
         </div>
 
-        <div className="border-t border-slate-200/80 p-3 dark:border-white/[0.06]">
+        <div className="border-t border-black/[0.06] p-3 dark:border-white/[0.07]">
           <button
             type="button"
             onClick={() => setActiveView('chat')}
-            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/80 px-3 py-2 text-xs font-medium text-slate-600 transition hover:bg-slate-50 dark:border-white/[0.07] dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-white/[0.08]"
+            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-black/[0.08] bg-white/60 px-3 py-2 text-xs font-medium text-[#3A3A3C] transition hover:bg-white/95 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-[#E5E5EA] dark:hover:bg-white/[0.12]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             返回对话界面
@@ -388,16 +392,16 @@ export function McpPage(): React.JSX.Element {
       </aside>
 
       {/* 右侧编辑详情 */}
-      <main className="flex-1 overflow-y-auto p-6">
+      <main className="apple-glass-canvas flex-1 overflow-y-auto p-6">
         {!selected ? (
-          <div className="flex h-full flex-col items-center justify-center text-center text-sm text-slate-400">
-            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-600 text-white shadow-sm">
+          <div className="flex h-full flex-col items-center justify-center text-center text-sm text-[#86868B]">
+            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#007AFF]/12 text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]">
               <Plug className="h-6 w-6" />
             </div>
-            <p className="font-medium text-slate-600 dark:text-slate-300">
+            <p className="font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">
               选择一个 MCP 服务进行配置，或点击左侧快捷模板添加。
             </p>
-            <p className="mt-1.5 max-w-md text-xs leading-relaxed">
+            <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
               支持标准 STDIO 本地进程与 SSE / Streamable HTTP 远程服务；调用时受主进程安全审批弹窗保护。
             </p>
           </div>
@@ -405,26 +409,26 @@ export function McpPage(): React.JSX.Element {
           <div className="mx-auto max-w-2xl space-y-5">
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-start gap-2.5">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-500/15 text-teal-600 dark:text-teal-400">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#007AFF]/12 text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]">
                   <Plug className="h-5 w-5" />
                 </div>
                 <div>
-                  <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                  <h2 className="text-[18px] font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">
                     {selected.name}
                   </h2>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  <p className="mt-0.5 text-xs text-[#6E6E73] dark:text-[#98989D]">
                     {systemPaths.dpapiEncrypted
                       ? '配置完成后可在「助手设置」中勾选绑定；环境变量与请求头已由 Windows DPAPI 加密存于本机配置，编辑查看时按需回显。'
                       : '配置完成后可在「助手设置」中勾选绑定；当前为开发态明文存于本机配置，打包正式版将自动启用系统级 DPAPI 加密。'}
                   </p>
                 </div>
               </div>
-              <label className="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-xl border border-slate-200/80 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-white/[0.07] dark:bg-white/[0.04] dark:text-slate-200">
+              <label className="apple-glass-card inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">
                 <input
                   type="checkbox"
                   checked={enabled}
                   onChange={(e) => setEnabled(e.target.checked)}
-                  className="h-4 w-4 accent-teal-600"
+                  className="h-4 w-4 accent-[#007AFF]"
                 />
                 启用该服务
               </label>
@@ -432,12 +436,12 @@ export function McpPage(): React.JSX.Element {
 
             {notice && (
               <div
-                className={`flex items-start gap-2 rounded-xl border px-4 py-3 text-xs select-text ${
+                className={`flex items-start gap-2 rounded-2xl border px-4 py-3 text-xs select-text ${
                   notice.kind === 'success'
-                    ? 'border-emerald-200/80 bg-emerald-50 text-emerald-800 dark:border-emerald-500/25 dark:bg-emerald-950/30 dark:text-emerald-300'
+                    ? 'border-emerald-300/60 bg-emerald-50/90 text-emerald-800 dark:border-emerald-500/25 dark:bg-emerald-950/35 dark:text-emerald-300'
                     : notice.kind === 'error'
-                      ? 'border-red-200/80 bg-red-50 text-red-800 dark:border-red-500/25 dark:bg-red-950/30 dark:text-red-300'
-                      : 'border-teal-200/80 bg-teal-50 text-teal-800 dark:border-teal-500/25 dark:bg-teal-950/30 dark:text-teal-300'
+                      ? 'border-red-300/60 bg-red-50/90 text-red-800 dark:border-red-500/25 dark:bg-red-950/35 dark:text-red-300'
+                      : 'border-[#007AFF]/25 bg-[#007AFF]/8 text-[#0051A8] dark:border-[#0A84FF]/30 dark:bg-[#0A84FF]/15 dark:text-[#64D2FF]'
                 }`}
               >
                 {notice.kind === 'success' ? (
@@ -452,7 +456,7 @@ export function McpPage(): React.JSX.Element {
                   {notice.detail && (
                     <details className="mt-1.5">
                       <summary className="cursor-pointer text-[11px] opacity-80">查看原始报错详情</summary>
-                      <pre className="mt-1 whitespace-pre-wrap break-all rounded bg-black/5 p-2 font-mono text-[11px] dark:bg-black/30">
+                      <pre className="mt-1 whitespace-pre-wrap break-all rounded-lg bg-black/5 p-2 font-mono text-[11px] dark:bg-black/30">
                         {notice.detail}
                       </pre>
                     </details>
@@ -461,27 +465,27 @@ export function McpPage(): React.JSX.Element {
               </div>
             )}
 
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm space-y-4 dark:border-white/[0.07] dark:bg-[#121829]">
+            <div className="apple-glass-card rounded-2xl p-5 space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  <label className="mb-1 block text-xs font-medium text-[#515154] dark:text-[#D1D1D6]">
                     服务名称
                   </label>
                   <input
                     type="text"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100 select-text"
+                    className="apple-input w-full rounded-xl px-3 py-2 text-sm text-[#1D1D1F] dark:text-[#F5F5F7] select-text"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  <label className="mb-1 block text-xs font-medium text-[#515154] dark:text-[#D1D1D6]">
                     传输协议
                   </label>
                   <select
                     value={transport}
                     onChange={(e) => setTransport(e.target.value as McpTransportType)}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100"
+                    className="apple-input w-full rounded-xl px-3 py-2 text-sm text-[#1D1D1F] dark:text-[#F5F5F7]"
                   >
                     <option value="stdio">STDIO（本地命令行进程）</option>
                     <option value="streamable-http">Streamable HTTP（远程新版标准）</option>
@@ -493,7 +497,7 @@ export function McpPage(): React.JSX.Element {
               {transport === 'stdio' ? (
                 <>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
+                    <label className="mb-1 block text-xs font-medium text-[#515154] dark:text-[#D1D1D6]">
                       启动命令（Command）
                     </label>
                     <input
@@ -501,18 +505,18 @@ export function McpPage(): React.JSX.Element {
                       value={command}
                       onChange={(e) => setCommand(e.target.value)}
                       placeholder="例如 npx / node / python / uvx"
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100 select-text"
+                      className="apple-input w-full rounded-xl px-3 py-2 font-mono text-sm text-[#1D1D1F] placeholder-[#86868B] dark:text-[#F5F5F7] dark:placeholder-[#8E8E93] select-text"
                     />
                   </div>
                   <div>
                     <div className="mb-1 flex items-center justify-between">
-                      <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                      <label className="text-xs font-medium text-[#515154] dark:text-[#D1D1D6]">
                         命令参数（每行一个参数）
                       </label>
                       <button
                         type="button"
                         onClick={() => void handleAppendDirectoryToArgs()}
-                        className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-teal-700 hover:bg-teal-50 dark:text-teal-300 dark:hover:bg-teal-500/15"
+                        className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-medium text-[#007AFF] transition hover:bg-[#007AFF]/10 dark:text-[#64D2FF] dark:hover:bg-[#0A84FF]/15"
                       >
                         <FolderOpen className="h-3 w-3" />
                         插入目录路径
@@ -523,25 +527,25 @@ export function McpPage(): React.JSX.Element {
                       onChange={(e) => setArgsText(e.target.value)}
                       rows={3}
                       placeholder={`-y\n@modelcontextprotocol/server-filesystem\n${defaultMcpDir || '请选择或输入目标目录路径'}`}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100 select-text"
+                      className="apple-input w-full rounded-xl px-3 py-2 font-mono text-xs text-[#1D1D1F] placeholder-[#86868B] dark:text-[#F5F5F7] dark:placeholder-[#8E8E93] select-text"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
+                    <label className="mb-1 block text-xs font-medium text-[#515154] dark:text-[#D1D1D6]">
                       环境变量 JSON（可选）
                     </label>
                     <textarea
                       value={envText}
                       onChange={(e) => setEnvText(e.target.value)}
                       rows={2}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100 select-text"
+                      className="apple-input w-full rounded-xl px-3 py-2 font-mono text-xs text-[#1D1D1F] dark:text-[#F5F5F7] select-text"
                     />
                   </div>
                 </>
               ) : (
                 <>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
+                    <label className="mb-1 block text-xs font-medium text-[#515154] dark:text-[#D1D1D6]">
                       远程服务 URL
                     </label>
                     <input
@@ -549,18 +553,18 @@ export function McpPage(): React.JSX.Element {
                       value={url}
                       onChange={(e) => setUrl(e.target.value)}
                       placeholder="https://example.com/mcp"
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100 select-text"
+                      className="apple-input w-full rounded-xl px-3 py-2 font-mono text-sm text-[#1D1D1F] placeholder-[#86868B] dark:text-[#F5F5F7] dark:placeholder-[#8E8E93] select-text"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
+                    <label className="mb-1 block text-xs font-medium text-[#515154] dark:text-[#D1D1D6]">
                       自定义请求头 Headers JSON（例如 Authorization）
                     </label>
                     <textarea
                       value={headersText}
                       onChange={(e) => setHeadersText(e.target.value)}
                       rows={3}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100 select-text"
+                      className="apple-input w-full rounded-xl px-3 py-2 font-mono text-xs text-[#1D1D1F] dark:text-[#F5F5F7] select-text"
                     />
                   </div>
                 </>
@@ -570,7 +574,7 @@ export function McpPage(): React.JSX.Element {
                 <button
                   type="button"
                   onClick={() => void handleSave()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-teal-500 to-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:from-teal-600 hover:to-emerald-700"
+                  className="apple-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-[13.5px] font-medium transition"
                 >
                   <Save className="h-4 w-4" />
                   保存配置
@@ -579,7 +583,7 @@ export function McpPage(): React.JSX.Element {
                   type="button"
                   disabled={testing}
                   onClick={() => void handleTest()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200/80 bg-teal-50 px-4 py-2 text-sm font-medium text-teal-700 transition hover:bg-teal-100 disabled:opacity-50 dark:border-teal-500/25 dark:bg-teal-500/10 dark:text-teal-300 dark:hover:bg-teal-500/20"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#007AFF]/25 bg-[#007AFF]/10 px-4 py-2 text-[13.5px] font-medium text-[#007AFF] transition hover:bg-[#007AFF]/18 disabled:opacity-50 dark:border-[#0A84FF]/30 dark:bg-[#0A84FF]/15 dark:text-[#64D2FF] dark:hover:bg-[#0A84FF]/25"
                 >
                   {testing ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -592,17 +596,17 @@ export function McpPage(): React.JSX.Element {
             </div>
 
             {/* 已发现工具列表 */}
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-white/[0.07] dark:bg-[#121829]">
+            <div className="apple-glass-card rounded-2xl p-5">
               <div className="mb-3 flex items-center gap-2">
-                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#007AFF]/10 text-[#007AFF] dark:bg-[#0A84FF]/18 dark:text-[#64D2FF]">
                   <Wrench className="h-4 w-4" />
                 </div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                <h3 className="text-[14.5px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
                   已发现的 MCP 工具（{tools.length}）
                 </h3>
               </div>
               {tools.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-xs text-slate-400 dark:border-white/10">
+                <div className="rounded-xl border border-dashed border-black/[0.1] py-8 text-center text-xs text-[#86868B] dark:border-white/[0.1]">
                   点击上方「测试连接并发现工具」拉取该服务暴露的工具清单。
                 </div>
               ) : (
@@ -610,14 +614,14 @@ export function McpPage(): React.JSX.Element {
                   {tools.map((t) => (
                     <div
                       key={t.name}
-                      className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-xs dark:border-white/[0.06] dark:bg-white/[0.03]"
+                      className="rounded-xl border border-black/[0.06] bg-white/55 px-3 py-2 text-xs dark:border-white/[0.07] dark:bg-white/[0.04]"
                     >
-                      <div className="flex items-center gap-1.5 font-mono font-semibold text-slate-800 dark:text-slate-100">
-                        <Sparkles className="h-3 w-3 shrink-0 text-teal-500" />
+                      <div className="flex items-center gap-1.5 font-mono font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                        <Sparkles className="h-3 w-3 shrink-0 text-[#007AFF] dark:text-[#64D2FF]" />
                         {t.name}
                       </div>
                       {t.description && (
-                        <div className="mt-0.5 text-slate-500 dark:text-slate-400">
+                        <div className="mt-0.5 text-[#6E6E73] dark:text-[#98989D]">
                           {t.description}
                         </div>
                       )}

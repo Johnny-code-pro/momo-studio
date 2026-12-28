@@ -20,19 +20,14 @@ export function registerMcpIpcHandlers(): void {
 
   ipcMain.handle('mcp:testServer', async (_event, server: McpServerConfig): Promise<McpTestResult> => {
     const result = await testAndDiscoverMcpTools(server)
-    if (result.ok) {
+    // 仅当该服务已持久化在配置中时更新探测缓存，不把未保存的草稿静默写入磁盘
+    const existing = getMcpServers().find((s) => s.id === server.id)
+    if (existing) {
       saveMcpServer({
-        ...server,
-        cachedTools: result.tools,
-        lastStatus: result.tools.length > 0 ? 'ok' : 'empty',
-        lastError: ''
-      })
-    } else {
-      saveMcpServer({
-        ...server,
-        cachedTools: [],
-        lastStatus: 'error',
-        lastError: result.message
+        ...existing,
+        cachedTools: result.ok ? result.tools : [],
+        lastStatus: result.ok ? (result.tools.length > 0 ? 'ok' : 'empty') : 'error',
+        lastError: result.ok ? '' : result.message
       })
     }
     return result

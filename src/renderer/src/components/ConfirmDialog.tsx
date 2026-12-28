@@ -48,29 +48,29 @@ export function ConfirmDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-md"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onCancel()
       }}
     >
-      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#1E1E22]">
-        <div className="flex items-start justify-between gap-3 border-b border-zinc-100 px-5 py-4 dark:border-white/[0.06]">
+      <div className="apple-glass-modal w-full max-w-md overflow-hidden rounded-[22px]">
+        <div className="flex items-start justify-between gap-3 border-b border-black/[0.06] px-5 py-4 dark:border-white/[0.08]">
           <div className="flex items-center gap-2.5">
             <div
-              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
                 danger
-                  ? 'bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-400'
-                  : 'bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400'
+                  ? 'bg-red-500/12 text-red-600 dark:bg-red-500/20 dark:text-red-400'
+                  : 'bg-amber-500/12 text-amber-600 dark:bg-amber-500/20 dark:text-amber-400'
               }`}
             >
               <AlertTriangle className="h-4.5 w-4.5" />
             </div>
-            <h3 className="text-[15px] font-semibold text-zinc-900 dark:text-zinc-100">{title}</h3>
+            <h3 className="text-[15.5px] font-semibold text-zinc-900 dark:text-zinc-100">{title}</h3>
           </div>
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-white/10"
+            className="rounded-full p-1 text-zinc-400 hover:bg-black/[0.06] hover:text-zinc-700 dark:hover:bg-white/10"
             title="关闭"
           >
             <X className="h-4 w-4" />
@@ -93,17 +93,17 @@ export function ConfirmDialog({
                 value={typed}
                 onChange={(e) => setTyped(e.target.value)}
                 placeholder={requireInputText}
-                className="w-full rounded-xl border border-zinc-300 bg-zinc-50 px-3 py-2 text-[13.5px] text-zinc-900 focus:border-red-500 focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#141417] dark:text-zinc-100 select-text"
+                className="apple-input w-full rounded-xl px-3.5 py-2 text-[13.5px] text-zinc-900 dark:text-zinc-100 select-text"
               />
             </div>
           )}
         </div>
 
-        <div className="flex justify-end gap-2 border-t border-zinc-100 bg-zinc-50/70 px-5 py-3 dark:border-white/[0.06] dark:bg-white/[0.02]">
+        <div className="flex justify-end gap-2 border-t border-black/[0.06] bg-black/[0.02] px-5 py-3.5 dark:border-white/[0.08] dark:bg-white/[0.02]">
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-xl border border-zinc-200 bg-white px-4 py-1.5 text-[13px] font-medium text-zinc-700 hover:bg-zinc-100 dark:border-white/10 dark:bg-[#27272B] dark:text-zinc-200 dark:hover:bg-white/10"
+            className="rounded-xl border border-black/[0.08] bg-white/80 px-4 py-1.5 text-[13px] font-medium text-zinc-700 transition hover:bg-white dark:border-white/10 dark:bg-white/[0.08] dark:text-zinc-200 dark:hover:bg-white/[0.14]"
           >
             {cancelLabel}
           </button>
@@ -115,8 +115,8 @@ export function ConfirmDialog({
             }}
             className={`rounded-xl px-4 py-1.5 text-[13px] font-medium text-white transition disabled:cursor-not-allowed disabled:opacity-40 ${
               danger
-                ? 'bg-red-600 hover:bg-red-700'
-                : 'bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200'
+                ? 'bg-[#FF3B30] hover:bg-[#E02E24] dark:bg-[#FF453A] dark:hover:bg-[#FF5B52]'
+                : 'apple-btn-primary'
             }`}
           >
             {confirmLabel}

@@ -6,6 +6,7 @@ import type {
   ProviderTestResult
 } from '../../types'
 import { fetchAnthropicModels, testAnthropicConnection } from '../anthropicClient'
+import { fetchGeminiModels, testGeminiConnection } from '../geminiClient'
 import { createOpenAIClient, formatOpenAIError } from '../openaiClient'
 import { deleteProvider, getProviders, saveProvider } from '../store'
 
@@ -27,6 +28,9 @@ export function registerProviderIpcHandlers(): void {
     async (_event, input: ProviderEndpointInput): Promise<FetchModelsResult> => {
       if (input.type === 'anthropic') {
         return await fetchAnthropicModels(input)
+      }
+      if (input.type === 'gemini') {
+        return await fetchGeminiModels(input)
       }
 
       try {
@@ -64,6 +68,9 @@ export function registerProviderIpcHandlers(): void {
     async (_event, input: ProviderEndpointInput): Promise<ProviderTestResult> => {
       if (input.type === 'anthropic') {
         return await testAnthropicConnection(input)
+      }
+      if (input.type === 'gemini') {
+        return await testGeminiConnection(input)
       }
 
       const start = Date.now()

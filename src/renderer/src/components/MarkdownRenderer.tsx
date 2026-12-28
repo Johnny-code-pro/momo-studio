@@ -232,10 +232,16 @@ function CodeBlockWrapper({ children }: { children?: React.ReactNode }): React.J
     }
   }
 
+  // 安全隔离：为 AI 生成的 HTML/SVG 预览强制注入严格离线 CSP，禁止外联 fetch/图片追踪/表单提交，同时保留本地交互预览
+  const PREVIEW_CSP_META =
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; img-src data: blob:; font-src data:;" />'
+
   const iframeSrcDoc =
     language === 'svg'
-      ? `<!doctype html><html><body style="margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#ffffff;">${rawCode}</body></html>`
-      : rawCode
+      ? `<!doctype html><html><head>${PREVIEW_CSP_META}</head><body style="margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#ffffff;">${rawCode}</body></html>`
+      : /<head[^>]*>/i.test(rawCode)
+        ? rawCode.replace(/<head([^>]*)>/i, `<head$1>${PREVIEW_CSP_META}`)
+        : `<!doctype html><html><head>${PREVIEW_CSP_META}</head><body>${rawCode}</body></html>`
 
   return (
     <div className="my-3.5 overflow-hidden rounded-xl border border-zinc-200 bg-[#18181B] dark:border-white/10">

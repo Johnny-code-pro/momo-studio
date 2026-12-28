@@ -1,6 +1,9 @@
-export type ProviderType = 'openai-compatible' | 'ollama' | 'anthropic'
+export type ProviderType = 'openai-compatible' | 'ollama' | 'anthropic' | 'gemini'
+export type ProxyMode = 'system' | 'direct' | 'custom'
 export type ThemeMode = 'light' | 'dark' | 'system'
 export type FontScale = 'standard' | 'comfortable' | 'large'
+/** 模型思考强度：关闭 / 低思考 / 中思考 / 高思考 */
+export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high'
 
 /** Agent 安全权限模式：审核模式 / 自动模式 / 全自动模式 */
 export type PermissionMode = 'review' | 'auto' | 'full-auto'
@@ -19,6 +22,115 @@ export interface EmbeddingConfig {
   model: string
 }
 
+export interface RerankConfig {
+  enabled: boolean
+  providerId: string
+  model: string
+}
+
+export interface NetworkProxyConfig {
+  mode: ProxyMode
+  /** 例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:7890 */
+  url: string
+}
+
+export interface ProxyTestResult {
+  ok: boolean
+  latencyMs: number
+  message: string
+}
+
+export interface PortCheckResult {
+  host: string
+  port: number
+  inUse: boolean
+  bindable: boolean
+  latencyMs: number
+  pid?: number
+  processName?: string
+  errorCode?: string
+  message: string
+}
+
+export interface ListeningPortInfo {
+  port: number
+  address: string
+  pid?: number
+  processName?: string
+}
+
+export interface ScannedLocalService {
+  port: number
+  label: string
+  category: 'proxy' | 'ai-engine' | 'dev'
+  active: boolean
+  latencyMs: number
+  suggestedUrl?: string
+  pid?: number
+  processName?: string
+}
+
+export interface LocalPortDiagnosticsReport {
+  scannedAt: number
+  services: ScannedLocalService[]
+  listeningCount: number
+}
+
+export interface GpuDeviceInfo {
+  name: string
+  vendor: 'nvidia' | 'amd' | 'intel' | 'apple' | 'other'
+  vramTotalMB: number
+  vramUsedMB?: number
+  vramFreeMB?: number
+  utilizationPct?: number
+  temperatureC?: number
+  driverVersion?: string
+  cudaAvailable?: boolean
+}
+
+export interface OllamaRunningModel {
+  name: string
+  sizeMB: number
+  vramMB: number
+  gpuRatioPct: number
+}
+
+export interface LocalGpuRecommendation {
+  model: string
+  label: string
+  sizeHint: string
+  purpose: 'chat' | 'code' | 'reasoning' | 'embedding'
+  reason: string
+}
+
+export interface LocalHardwareInfo {
+  gpus: GpuDeviceInfo[]
+  primaryGpu: GpuDeviceInfo | null
+  cpuModel: string
+  cpuCores: number
+  systemRamTotalGB: number
+  systemRamFreeGB: number
+  electronGpuAccelerated: boolean
+  ollamaInstalled: boolean
+  ollamaRunning: boolean
+  ollamaVersion?: string
+  ollamaModels: string[]
+  ollamaRunningModels: OllamaRunningModel[]
+  recommendations: LocalGpuRecommendation[]
+  probedAt: number
+}
+
+export interface LocalGpuConfig {
+  /** 调用本地 Ollama 时强制 GPU 全层卸载（num_gpu: 99） */
+  ollamaFullGpu: boolean
+  /** 将本机 GPU 显存与 CUDA/NVENC 能力注入 Agent 运行环境，辅助编写加速脚本 */
+  injectGpuContext: boolean
+  /** 云端 API 欠费/断网/限流时自动切换本机显卡 Ollama 模型兜底 */
+  fallbackEnabled: boolean
+  /** 兜底使用的本地 Ollama 模型名 */
+  fallbackModel: string
+}
+
 export interface WebDavConfig {
   url: string
   username: string
@@ -29,6 +141,15 @@ export interface WebDavConfig {
 export interface DesktopBehaviorConfig {
   minimizeToTray: boolean
   globalShortcut: string
+  /** 全局划词助手总开关 */
+  selectionEnabled?: boolean
+  /** 全局划词助手快捷键（默认 Alt+Q） */
+  selectionShortcut?: string
+}
+
+export interface SelectionPopupPayload {
+  text: string
+  capturedAt: number
 }
 
 export interface SystemPaths {
@@ -115,6 +236,8 @@ export interface Assistant {
   temperature: number
   topP: number
   contextCount: number
+  /** 思考强度（关闭 / 低 / 中 / 高） */
+  reasoningEffort?: ReasoningEffort
   /** 本地工作区工具调用 */
   toolsEnabled?: boolean
   /** 首个工作目录绝对路径（兼容保留） */
@@ -147,12 +270,33 @@ export interface Topic {
 export type MessageRole = 'user' | 'assistant' | 'system'
 export type MessageStatus = 'streaming' | 'done' | 'error' | 'stopped'
 
+export interface DiffLine {
+  type: 'ctx' | 'del' | 'add'
+  text: string
+}
+
+export interface CodeDiffPreview {
+  filePath: string
+  lines: DiffLine[]
+  addedCount: number
+  removedCount: number
+  truncated?: boolean
+}
+
+export interface TokenUsage {
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+  estimated?: boolean
+}
+
 export interface ToolCallRecord {
   id: string
   name: string
   arguments: string
   status: 'running' | 'done' | 'error'
   result?: string
+  diffPreview?: CodeDiffPreview
 }
 
 export interface RagSource {
@@ -161,7 +305,7 @@ export interface RagSource {
   sourceFile: string
   chunkIndex: number
   score: number
-  mode: 'vector' | 'bm25'
+  mode: 'vector' | 'bm25' | 'rerank'
   excerpt: string
 }
 
@@ -193,6 +337,9 @@ export interface MessageVersion {
   toolEvents?: ToolCallRecord[]
   ragSources?: RagSource[]
   webSources?: WebSearchSource[]
+  usage?: TokenUsage
+  /** 本条回复实际生效的思考强度与协议回执（用于可视化验证是否生效） */
+  reasoningApplied?: string
   createdAt: number
 }
 
@@ -216,6 +363,10 @@ export interface Message {
   webSources?: WebSearchSource[]
   /** 推理模型的深度思考过程 */
   reasoning?: string
+  /** 本条回复的 Token 用量统计 */
+  usage?: TokenUsage
+  /** 本条回复实际生效的思考强度与协议回执 */
+  reasoningApplied?: string
   /** 重新生成时保留的历史版本列表（支持左右切换） */
   versions?: MessageVersion[]
   /** 当前展示的版本索引 */
@@ -319,7 +470,7 @@ export interface RagRetrieveInput {
 }
 
 export interface RagRetrieveResult {
-  mode: 'vector' | 'bm25'
+  mode: 'vector' | 'bm25' | 'rerank'
   sources: RagSource[]
   contextBlock: string
   warning?: string
@@ -343,6 +494,7 @@ export interface ToolApprovalRequest {
   workspacePath: string
   outsideTargetPath?: string
   reason?: string
+  diffPreview?: CodeDiffPreview
 }
 
 export interface ChatStreamParams {
@@ -353,6 +505,8 @@ export interface ChatStreamParams {
   messages: ChatMessageInput[]
   temperature: number
   topP: number
+  /** 思考强度：关闭 / 低 / 中 / 高 */
+  reasoningEffort?: ReasoningEffort
   toolsEnabled?: boolean
   workspacePath?: string
   workspacePaths?: string[]
@@ -365,10 +519,19 @@ export interface ChatStreamParams {
 export type ChatChunkEvent =
   | { type: 'delta'; content: string }
   | { type: 'reasoning'; content: string }
+  | { type: 'meta'; reasoningApplied?: string; fallbackUsed?: string }
+  | { type: 'usage'; usage: TokenUsage }
   | { type: 'web-sources'; sources: WebSearchSource[] }
   | { type: 'tool-approval-request'; request: ToolApprovalRequest }
   | { type: 'tool-call'; toolCall: ToolCallRecord }
-  | { type: 'tool-result'; id: string; name: string; status: 'done' | 'error'; result: string }
+  | {
+      type: 'tool-result'
+      id: string
+      name: string
+      status: 'done' | 'error'
+      result: string
+      diffPreview?: CodeDiffPreview
+    }
   | { type: 'done' }
   | { type: 'stopped' }
   | { type: 'error'; error: string }
@@ -426,7 +589,27 @@ export interface ElectronAPI {
   getDesktopBehaviorConfig: () => Promise<DesktopBehaviorConfig>
   saveDesktopBehaviorConfig: (
     config: DesktopBehaviorConfig
-  ) => Promise<{ config: DesktopBehaviorConfig; shortcutOk: boolean; shortcutError?: string }>
+  ) => Promise<{
+    config: DesktopBehaviorConfig
+    shortcutOk: boolean
+    shortcutError?: string
+    selectionShortcutOk?: boolean
+    selectionShortcutError?: string
+  }>
+  getProxyConfig: () => Promise<NetworkProxyConfig>
+  saveProxyConfig: (config: NetworkProxyConfig) => Promise<NetworkProxyConfig>
+  testProxy: (config: NetworkProxyConfig) => Promise<ProxyTestResult>
+  scanLocalPorts: () => Promise<LocalPortDiagnosticsReport>
+  checkLocalPort: (port: number, host?: string) => Promise<PortCheckResult>
+  getLocalHardwareInfo: (forceRefresh?: boolean) => Promise<LocalHardwareInfo>
+  getLocalGpuConfig: () => Promise<LocalGpuConfig>
+  saveLocalGpuConfig: (config: LocalGpuConfig) => Promise<LocalGpuConfig>
+  pullOllamaModel: (modelName: string) => Promise<{ ok: boolean; message: string }>
+  openSelectionPopup: (sampleText?: string) => Promise<boolean>
+  closeSelectionPopup: () => Promise<boolean>
+  sendSelectionToMainChat: (prompt: string) => Promise<boolean>
+  onSelectionPayload: (callback: (payload: SelectionPopupPayload) => void) => () => void
+  onSelectionInjectPrompt: (callback: (prompt: string) => void) => () => void
   listRecentFiles: (workspacePaths: string[]) => Promise<LocalFileEntry[]>
   generateImage: (input: ImageGenerateInput) => Promise<ImageGenerateResult>
   listGeneratedImages: () => Promise<GeneratedImageRecord[]>
@@ -440,7 +623,10 @@ export interface ElectronAPI {
   selectKnowledgeFiles: () => Promise<string[]>
   getEmbeddingConfig: () => Promise<EmbeddingConfig>
   saveEmbeddingConfig: (config: EmbeddingConfig) => Promise<EmbeddingConfig>
+  getRerankConfig: () => Promise<RerankConfig>
+  saveRerankConfig: (config: RerankConfig) => Promise<RerankConfig>
   parseAndEmbedFile: (filePath: string) => Promise<ParseAndEmbedResult>
+  parseAndEmbedUrl: (url: string) => Promise<ParseAndEmbedResult>
   retrieveRag: (input: RagRetrieveInput) => Promise<RagRetrieveResult>
   listMcpServers: () => Promise<McpServerConfig[]>
   saveMcpServer: (server: McpServerConfig) => Promise<McpServerConfig[]>

@@ -4,6 +4,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { useAppStore } from '../../../store/useAppStore'
 import type { Provider } from '../../../types'
 import { PROVIDER_PRESETS } from '../../../utils/providerPresets'
+import appIconUrl from '../assets/app-icon.png'
 
 const FEATURED_KEYS = ['deepseek', 'openai', 'siliconflow', 'qwen', 'moonshot', 'ollama']
 const DISMISS_KEY = 'momo_onboarding_dismissed_v1'
@@ -95,21 +96,24 @@ export function OnboardingModal(): React.JSX.Element | null {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]">
-      <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#1C1C1F]">
-        <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4 dark:border-white/[0.08]">
-          <div>
-            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-              欢迎使用 MoMo Studio
-            </h2>
-            <p className="mt-0.5 text-[13px] text-zinc-500 dark:text-zinc-400">
-              连接你的模型服务商即可开始对话，密钥仅加密保存在本机
-            </p>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-md">
+      <div className="apple-glass-modal w-full max-w-lg overflow-hidden rounded-[22px]">
+        <div className="flex items-center justify-between border-b border-black/[0.06] px-6 py-4 dark:border-white/[0.08]">
+          <div className="flex items-center gap-3">
+            <img src={appIconUrl} alt="MoMo Studio" className="h-10 w-10 rounded-xl shadow-sm" />
+            <div>
+              <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                欢迎使用 MoMo Studio
+              </h2>
+              <p className="mt-0.5 text-[13px] text-zinc-500 dark:text-zinc-400">
+                连接你的模型服务商即可开始对话，密钥仅保存在本机
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={handleClose}
-            className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-white/10"
+            className="rounded-full p-1.5 text-zinc-400 hover:bg-black/[0.06] hover:text-zinc-700 dark:hover:bg-white/10"
             title="稍后在设置中配置"
           >
             <X className="h-4 w-4" />
@@ -134,8 +138,8 @@ export function OnboardingModal(): React.JSX.Element | null {
                     }}
                     className={`rounded-xl border px-3 py-2.5 text-left text-[13px] font-medium transition ${
                       active
-                        ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900'
-                        : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-white/10 dark:bg-[#232327] dark:text-zinc-200 dark:hover:bg-white/[0.08]'
+                        ? 'apple-btn-primary border-transparent'
+                        : 'border-black/[0.08] bg-white/70 text-zinc-700 hover:bg-white dark:border-white/10 dark:bg-white/[0.06] dark:text-zinc-200 dark:hover:bg-white/[0.11]'
                     }`}
                   >
                     {item.name}
@@ -155,19 +159,19 @@ export function OnboardingModal(): React.JSX.Element | null {
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
                 placeholder="sk-..."
-                className="w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 font-mono text-sm text-zinc-900 focus:border-zinc-900 focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-zinc-100 dark:focus:border-zinc-300 select-text"
+                className="apple-input w-full rounded-xl px-3.5 py-2.5 font-mono text-sm text-zinc-900 dark:text-zinc-100 select-text"
               />
             </div>
           )}
 
           {errMsg && (
-            <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
+            <div className="rounded-xl border border-red-200 bg-red-50/90 px-3.5 py-2.5 text-[13px] text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
               {errMsg}
             </div>
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-zinc-200 bg-zinc-50 px-6 py-3.5 dark:border-white/[0.08] dark:bg-[#161618]">
+        <div className="flex items-center justify-between border-t border-black/[0.06] bg-black/[0.02] px-6 py-3.5 dark:border-white/[0.08] dark:bg-white/[0.02]">
           <button
             type="button"
             onClick={handleClose}
@@ -179,7 +183,7 @@ export function OnboardingModal(): React.JSX.Element | null {
             type="button"
             disabled={busy}
             onClick={() => void handleFinish()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-5 py-2 text-sm font-medium text-white transition hover:bg-zinc-800 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+            className="apple-btn-primary inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-sm font-medium transition disabled:opacity-50"
           >
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
             {busy ? '正在校验...' : '连接并开始使用'}

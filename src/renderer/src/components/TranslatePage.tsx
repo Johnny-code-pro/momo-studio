@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { ArrowLeftRight, Check, Copy, History, Languages, Loader2, Square, Trash2 } from 'lucide-react'
 import { useAppStore } from '../../../store/useAppStore'
+import { isEmbeddingOrRerankModel } from '../../../utils/providerPresets'
 
 const LANGUAGES = [
   '自动检测',
@@ -30,6 +31,7 @@ export function TranslatePage(): React.JSX.Element {
     for (const p of providers) {
       if (p.type !== 'ollama' && !p.apiKey.trim()) continue
       for (const m of p.models) {
+        if (isEmbeddingOrRerankModel(m)) continue
         opts.push({ value: `${p.id}::${m}`, label: `${p.name} / ${m}`, providerId: p.id, modelId: m })
       }
     }
@@ -48,7 +50,8 @@ export function TranslatePage(): React.JSX.Element {
   const unsubRef = useRef<(() => void) | null>(null)
 
   useEffect(() => {
-    if (!selectedModelKey && readyOptions.length > 0) {
+    const valid = readyOptions.some((o) => o.value === selectedModelKey)
+    if ((!selectedModelKey || !valid) && readyOptions.length > 0) {
       setSelectedModelKey(readyOptions[0].value)
     }
   }, [readyOptions, selectedModelKey])
@@ -168,6 +171,7 @@ export function TranslatePage(): React.JSX.Element {
       ],
       temperature: 0.2,
       topP: 1,
+      reasoningEffort: 'off',
       toolsEnabled: false,
       allowShell: false,
       webSearchEnabled: false
@@ -182,17 +186,19 @@ export function TranslatePage(): React.JSX.Element {
   }
 
   return (
-    <div className="flex h-full overflow-hidden bg-[#F6F7FB] dark:bg-[#0B0F1A]">
-      <div className="flex flex-1 flex-col overflow-hidden p-6">
+    <div className="flex h-full overflow-hidden bg-transparent">
+      <div className="apple-glass-canvas flex flex-1 flex-col overflow-hidden p-6">
         {/* 顶栏 */}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-500 to-indigo-600 text-white shadow-sm">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#007AFF]/12 text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]">
               <Languages className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-base font-bold text-slate-900 dark:text-white">AI 实时翻译工作台</h1>
-              <p className="text-[11px] text-slate-400">
+              <h1 className="text-[17px] font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">
+                AI 实时翻译工作台
+              </h1>
+              <p className="text-[12px] text-[#6E6E73] dark:text-[#98989D]">
                 双栏流式精译 · 支持多语种互译与历史归档
               </p>
             </div>
@@ -201,7 +207,7 @@ export function TranslatePage(): React.JSX.Element {
           <select
             value={selectedModelKey}
             onChange={(e) => setSelectedModelKey(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-slate-700 shadow-sm focus:border-indigo-500 focus:outline-none dark:border-white/10 dark:bg-[#13192B] dark:text-slate-200"
+            className="apple-input rounded-xl px-3 py-1.5 font-mono text-xs text-[#1D1D1F] dark:text-[#F5F5F7]"
           >
             {readyOptions.length === 0 ? (
               <option value="">暂无可用模型（请先配置 API Key）</option>
@@ -216,11 +222,11 @@ export function TranslatePage(): React.JSX.Element {
         </div>
 
         {/* 语言栏 */}
-        <div className="mb-4 flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-2.5 shadow-sm dark:border-white/[0.07] dark:bg-[#121829]">
+        <div className="apple-glass-card mb-4 flex items-center gap-3 rounded-2xl p-2.5">
           <select
             value={sourceLang}
             onChange={(e) => setSourceLang(e.target.value)}
-            className="flex-1 rounded-xl bg-slate-100/80 px-3 py-2 text-xs font-medium text-slate-800 focus:outline-none dark:bg-white/[0.05] dark:text-slate-100"
+            className="apple-input flex-1 rounded-xl px-3 py-2 text-[13px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7]"
           >
             {LANGUAGES.map((lang) => (
               <option key={lang} value={lang}>
@@ -232,7 +238,7 @@ export function TranslatePage(): React.JSX.Element {
           <button
             type="button"
             onClick={handleSwap}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-500 transition hover:border-indigo-400 hover:text-indigo-600 dark:border-white/10 dark:text-slate-300"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-black/[0.08] bg-white/60 text-[#515154] transition hover:border-[#007AFF]/50 hover:text-[#007AFF] dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-[#D1D1D6] dark:hover:text-[#64D2FF]"
             title="互换源语言与目标语言"
           >
             <ArrowLeftRight className="h-4 w-4" />
@@ -241,7 +247,7 @@ export function TranslatePage(): React.JSX.Element {
           <select
             value={targetLang}
             onChange={(e) => setTargetLang(e.target.value)}
-            className="flex-1 rounded-xl bg-slate-100/80 px-3 py-2 text-xs font-medium text-slate-800 focus:outline-none dark:bg-white/[0.05] dark:text-slate-100"
+            className="apple-input flex-1 rounded-xl px-3 py-2 text-[13px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7]"
           >
             {LANGUAGES.filter((l) => l !== '自动检测').map((lang) => (
               <option key={lang} value={lang}>
@@ -253,14 +259,14 @@ export function TranslatePage(): React.JSX.Element {
 
         {/* 双栏编辑区 */}
         <div className="grid flex-1 min-h-0 grid-cols-1 gap-4 md:grid-cols-2">
-          <div className="flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-white/[0.07] dark:bg-[#121829]">
-            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5 text-xs text-slate-400 dark:border-white/[0.06]">
+          <div className="apple-glass-card flex flex-col overflow-hidden rounded-2xl">
+            <div className="flex items-center justify-between border-b border-black/[0.06] px-4 py-2.5 text-xs text-[#86868B] dark:border-white/[0.07] dark:text-[#98989D]">
               <span>原文 ({sourceText.length} 字)</span>
               {sourceText && (
                 <button
                   type="button"
                   onClick={() => setSourceText('')}
-                  className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  className="text-[#86868B] transition hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]"
                 >
                   清空
                 </button>
@@ -276,14 +282,14 @@ export function TranslatePage(): React.JSX.Element {
                 }
               }}
               placeholder="在此输入或粘贴需要翻译的内容（Ctrl + Enter 快捷翻译）..."
-              className="flex-1 resize-none bg-transparent p-4 text-sm leading-relaxed text-slate-800 placeholder-slate-400 focus:outline-none dark:text-slate-100 select-text"
+              className="flex-1 resize-none bg-transparent p-4 text-[14.5px] leading-relaxed text-[#1D1D1F] placeholder-[#86868B] focus:outline-none dark:text-[#F5F5F7] dark:placeholder-[#8E8E93] select-text"
             />
-            <div className="flex items-center justify-end border-t border-slate-100 px-4 py-2.5 dark:border-white/[0.06]">
+            <div className="flex items-center justify-end border-t border-black/[0.06] px-4 py-2.5 dark:border-white/[0.07]">
               {isTranslating ? (
                 <button
                   type="button"
                   onClick={() => void handleStop()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#FF3B30] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#E02D23]"
                 >
                   <Square className="h-3.5 w-3.5 fill-current" />
                   停止翻译
@@ -293,7 +299,7 @@ export function TranslatePage(): React.JSX.Element {
                   type="button"
                   onClick={() => void handleTranslate()}
                   disabled={!sourceText.trim()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-40"
+                  className="apple-btn-primary inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-semibold transition disabled:opacity-40"
                 >
                   <Languages className="h-3.5 w-3.5" />
                   开始翻译
@@ -302,32 +308,34 @@ export function TranslatePage(): React.JSX.Element {
             </div>
           </div>
 
-          <div className="flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-white/[0.07] dark:bg-[#121829]">
-            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5 text-xs text-slate-400 dark:border-white/[0.06]">
+          <div className="apple-glass-card flex flex-col overflow-hidden rounded-2xl">
+            <div className="flex items-center justify-between border-b border-black/[0.06] px-4 py-2.5 text-xs text-[#86868B] dark:border-white/[0.07] dark:text-[#98989D]">
               <span className="flex items-center gap-1.5">
                 译文
-                {isTranslating && <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-500" />}
+                {isTranslating && (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#007AFF] dark:text-[#0A84FF]" />
+                )}
               </span>
               {translatedText && (
                 <button
                   type="button"
                   onClick={() => void handleCopy()}
-                  className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-500/15"
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 font-medium text-[#007AFF] transition hover:bg-[#007AFF]/10 dark:text-[#64D2FF] dark:hover:bg-[#0A84FF]/15"
                 >
                   {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                   {copied ? '已复制' : '复制译文'}
                 </button>
               )}
             </div>
-            <div className="flex-1 overflow-y-auto whitespace-pre-wrap p-4 text-sm leading-relaxed text-slate-800 select-text dark:text-slate-100">
+            <div className="flex-1 overflow-y-auto whitespace-pre-wrap p-4 text-[14.5px] leading-relaxed text-[#1D1D1F] select-text dark:text-[#F5F5F7]">
               {errorText ? (
-                <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+                <div className="rounded-xl border border-red-200/80 bg-red-50/90 p-3 text-xs text-red-700 dark:border-red-500/30 dark:bg-red-950/45 dark:text-red-300">
                   {errorText}
                 </div>
               ) : translatedText ? (
                 translatedText
               ) : (
-                <span className="text-slate-400">译文将在此处流式呈现...</span>
+                <span className="text-[#86868B] dark:text-[#8E8E93]">译文将在此处流式呈现...</span>
               )}
             </div>
           </div>
@@ -335,14 +343,14 @@ export function TranslatePage(): React.JSX.Element {
       </div>
 
       {/* 右侧历史记录栏 */}
-      <aside className="hidden w-72 shrink-0 flex-col border-l border-slate-200/80 bg-white/80 dark:border-white/[0.06] dark:bg-[#0F1422] xl:flex">
-        <div className="flex items-center gap-2 border-b border-slate-200/80 px-4 py-3.5 text-xs font-semibold text-slate-600 dark:border-white/[0.06] dark:text-slate-300">
-          <History className="h-4 w-4 text-indigo-500" />
+      <aside className="apple-glass-sidebar hidden w-72 shrink-0 flex-col border-l border-r-0 border-black/[0.07] dark:border-white/[0.08] xl:flex">
+        <div className="flex items-center gap-2 border-b border-black/[0.06] px-4 py-3.5 text-xs font-semibold text-[#515154] dark:border-white/[0.07] dark:text-[#D1D1D6]">
+          <History className="h-4 w-4 text-[#007AFF] dark:text-[#0A84FF]" />
           翻译历史 ({translateHistory.length})
         </div>
         <div className="flex-1 overflow-y-auto p-3 space-y-2">
           {translateHistory.length === 0 ? (
-            <div className="py-12 text-center text-xs text-slate-400">暂无翻译历史</div>
+            <div className="py-12 text-center text-xs text-[#86868B]">暂无翻译历史</div>
           ) : (
             translateHistory.map((item) => (
               <div
@@ -353,9 +361,9 @@ export function TranslatePage(): React.JSX.Element {
                   setSourceText(item.sourceText)
                   setTranslatedText(item.translatedText)
                 }}
-                className="group cursor-pointer rounded-xl border border-slate-200/70 bg-slate-50/70 p-3 transition hover:border-indigo-400/60 dark:border-white/[0.06] dark:bg-white/[0.03]"
+                className="group cursor-pointer rounded-xl border border-black/[0.06] bg-white/55 p-3 transition hover:border-[#007AFF]/40 hover:bg-white/85 dark:border-white/[0.07] dark:bg-white/[0.04] dark:hover:border-[#0A84FF]/40 dark:hover:bg-white/[0.08]"
               >
-                <div className="flex items-center justify-between text-[10px] text-slate-400">
+                <div className="flex items-center justify-between text-[10.5px] text-[#86868B]">
                   <span>
                     {item.sourceLang} → {item.targetLang}
                   </span>
@@ -365,15 +373,15 @@ export function TranslatePage(): React.JSX.Element {
                       e.stopPropagation()
                       void deleteTranslateHistory(item.id)
                     }}
-                    className="hidden rounded p-0.5 text-slate-400 hover:text-red-500 group-hover:block"
+                    className="hidden rounded p-0.5 text-[#86868B] hover:text-[#FF3B30] group-hover:block"
                   >
                     <Trash2 className="h-3 w-3" />
                   </button>
                 </div>
-                <div className="mt-1 line-clamp-2 text-xs font-medium text-slate-700 dark:text-slate-200">
+                <div className="mt-1 line-clamp-2 text-xs font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">
                   {item.sourceText}
                 </div>
-                <div className="mt-1 line-clamp-2 text-[11px] text-slate-500 dark:text-slate-400">
+                <div className="mt-1 line-clamp-2 text-[11px] text-[#6E6E73] dark:text-[#98989D]">
                   {item.translatedText}
                 </div>
               </div>

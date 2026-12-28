@@ -22,18 +22,30 @@
   - **Cherry Studio 核心功能矩阵**：自定义无边框高颜值标题栏、全局命令面板（`Ctrl+K`）、助手市场（12+ 专家模板一键添加）、AI 实时翻译工作台（Dexie v6 无损新增 `translateHistory`）、AI 绘画工作室、文件与产出物中心、双模型同屏对比、多模态图片/文档附件上传、实时联网搜索开关、清除上下文分隔线、消息编辑重发、话题置顶、KaTeX 数学公式、Mermaid 图表与 HTML/SVG 实时预览、本地 JSON 与 WebDAV 备份同步
   - **UI 全面升级**：CherryStudio × Linear 玻璃拟态视觉系统、`lucide-react` 统一图标体系、可折叠双页签侧栏与悬浮多工具输入栏
 
-- ✅ **v0.4.0 商业化上线加固与全链路性能优化（当前版本）**：
-  - **商业化克制 UI & 清晰字号**：去除渐变/发光/装饰性标签等 AI 模板感，采用纯白亮色 + 中性石墨暗色双主题、16px 默认舒适字号（支持 15/16/17px 切换）与 780px 居中阅读流
-  - **上线安全与稳定性加固**：`requestSingleInstanceLock` 单实例锁、OS 原生 DPAPI `safeStorage` 加密落盘 API Key/WebDAV 密码、严格 CSP、高危可执行后缀打开拦截、`dynamicFetch` 独立无痕隔离分区、React `<ErrorBoundary>`、首次启动引导弹窗、主进程崩溃日志 `%APPDATA%\MoMo Studio\logs\main.log`、多服务商参数自适应重试（Temperature/top_p/tools）与 Electron `globalThis.fetch` 流式连接修复
-  - **全链路性能优化**：
-    - 首屏同步 JS 体积从 **2,112.9 KB** 降至 **713.8 KB**（**-66.2%**），入口 chunk 从 2,112.9 KB 降至 256.1 KB（-87.9%）；8 个次级页面、`ModelCompareModal`、`MarkdownRenderer` 与 `KaTeX` 全部按需懒加载；`lowlight` 剔除 155 种冷门代码高亮语法；渲染层图标 PNG 从 331.7 KB 压至 42.2 KB
-    - 主进程重型库（`pptxgenjs`/`docx`/`xlsx`/`mammoth`）按需动态导入，窗口创建后再异步执行环境探测、托盘与自动更新初始化；`getProviders()` 增加内存缓存避免重复 DPAPI 解密；工作区目录树增加 15s TTL 缓存并并行 `readdir`；对话发送前 MCP/联网/记忆 `Promise.all` 并行解析；联网单引擎超时由 9s 降至 5s
-    - 渲染层消除全站 Zustand 裸订阅重绘风暴；`ChatView` 彻底拆离 `ChatMessageFeed` 与 `ChatComposer`；流式吐字与双模型对比/翻译统一 65ms 节流（~15fps）与 1.5s IndexedDB 批刷；Markdown 引入 **O(1) 块级记忆化渲染**（已生成段落与代码块 100% 跳过重解析和高亮）；Mermaid 450ms 防抖；已完成消息启用 `content-visibility: auto` 与非劫持智能滚动；启动 `bootstrap()` 全并行加载与发消息 0ms 乐观上屏
+- ✅ **v0.4.0（商业化上线加固、全链路性能优化与 18 项全面自检修复）**：
+  - **上线安全与稳定性加固**：`requestSingleInstanceLock` 单实例锁、OS 原生 DPAPI `safeStorage` 加密落盘 API Key/WebDAV/MCP 凭证、严格 CSP、高危可执行后缀打开拦截、Markdown 外链拦截与 `will-navigate` 防护、`dynamicFetch` 独立无痕隔离分区、React `<ErrorBoundary>`、主进程 `render-process-gone`/`child-process-gone` 崩溃恢复与日志 `%APPDATA%\MoMo Studio\logs\main.log`、多服务商参数自适应重试与中文友好错误映射
+  - **全链路性能优化**：首屏同步 JS 压降至 ~714–745 KB；8 个次级页面、`ModelCompareModal`、`MarkdownRenderer` 与 `KaTeX` 全部按需懒加载；`lowlight` 剔除 155 种冷门代码高亮语法；主进程重型办公库动态按需导入；`ChatView` 拆离 `ChatMessageFeed` + `ChatComposer`、流式 65ms 节流与 O(1) Markdown 块级记忆化渲染、Mermaid 450ms 防抖与 `bootstrap()` 全并行启动
+
+- ✅ **v0.5.0（Apple Liquid Glass 极简苹果毛玻璃设计 + 苹果字体排版）**：
+  - **简约苹果毛玻璃设计 & 苹果字体排版**：集成定制生成的浅色/深色极简苹果流动光晕壁纸（41 KB / 55 KB 静态轻资产）与 macOS Squircle 液态玻璃图标（`resources/icon.ico` / `icon.png` / `app-icon.png`）；全站统一 SF Pro Display / SF Pro Text / PingFang SC / SF Mono 苹果字体与光学字距，结构层采用 GPU 友好的 `.apple-glass-*` 半透明毛玻璃材质（`backdrop-filter` 严禁用于流式消息气泡，保障 60fps 吐字性能），配色统一为克制苹果系统蓝（`#007AFF` / `#0A84FF`），支持 15/16/17px 全局字号切换与 780px 居中阅读流
+
+- ✅ **v0.6.0（应用内代理 + 原生 Gemini + RAG v2 Rerank/网页入库 + 全局划词助手 + Token 费用看板 & 代码 Diff 预览）**：
+  - **零新增重型依赖纯 Node 网络代理 & Google Gemini 原生协议**：主进程实现 HTTP/HTTPS CONNECT 与 RFC 1928 SOCKS5 代理隧道（`src/main/proxy.ts`），同步 Electron 会话，自动跳过 `localhost/127.0.0.1`；原生支持 Google Gemini `/v1beta` 流式对话、多模态、`part.thought` 深度思考、Function Calling 与真实 `usageMetadata`（`src/main/geminiClient.ts`）
+  - **知识库 RAG v2**：文件导入扩展至 `.pdf / .docx / .xlsx / .xls / .csv / .md / .txt`；新增「粘贴网页 URL 一键抓取切片入库」；新增 `{baseURL}/rerank` 重排精排模型配置（3 倍粗排召回 + 失败自动无缝降级）
+  - **系统级全局划词助手（默认 `Alt+Q`）**：任意软件选中文字按下快捷键即呼出置顶 Apple Liquid Glass 悬浮窗，支持一键翻译中/英、精准解释、总结要点、润色改写与「发送到主对话」
+  - **Token 用量费用看板 & 代码修改 Diff 预览卡片**：全协议采集真实 usage（缺省透明估算）并落盘展示，设置页提供今日 / 近 7 天 / 累计及分模型费用报表；`edit_file` / `write_file` 在执行前弹窗与执行后记录中均展示红绿行级代码 Diff 预览
+  - **官方自动更新默认内置与一键发布脚本**：默认预置 `https://studio.momostation.asia/releases/` 更新源，新增 `scripts/release-publish.ps1` 一键编译、测试、打包并同步官网与更新源
+
+- ✅ **v0.7.0（端口检测引擎 + Codex 级原子编码工具 + 思考强度/显卡算力中心 + 极简单色视觉重构与全链路安全加固，当前版本）**：
+  - **全链路本机端口检测与体检（`src/main/portTools.ts`）**：支持 IPv4/IPv6 双栈占用检测、真实 `bind()` 识别 Windows Hyper-V 保留端口 (`EACCES`)、占用进程 PID/名称反查、空闲端口分配、本机 HTTP 健康探测；已接入代理连接前检测、本地 MCP 端口预检与设置页一键端口扫描面板
+  - **Codex / WorkBuddy 级编码执行增强**：新增原子批量修改 `multi_edit_file`（带红绿行级 Diff 预览）、修改前自动快照与 `revert_last_edit` 一键回滚、只读 `git_inspect`、免弹窗端口工具（`check_port` / `find_free_port` / `list_listening_ports`），并在动态环境中自动感知工作区 `AGENTS.md` / `CLAUDE.md` / `.cursorrules`
+  - **可视化思考强度与本机显卡算力中心**：四档思考强度（关/低/中/高）全协议映射与生效回执；本机 GPU/显存实测（`src/main/hardware.ts`）、Ollama `num_gpu=99`、云端故障本地显卡兜底；左侧栏升级为两层父子时间分组结构
+  - **极简单色视觉与全链路安全加固**：桌面端与官网全面采用 Inter + Noto Sans SC 极简单色排版与苹果弹簧微动效；全链路 SSRF 防护（`src/main/urlSafety.ts`）、更新源强制 HTTPS、HTML/SVG 离线 CSP、划词窗导航白名单与 Nginx 全响应头加固
 
 ## 技术栈（未经用户同意不得更换或新增重型依赖）
 - Electron + electron-vite + React 18 + TypeScript（strict 模式）
 - 状态管理：Zustand（UI/运行时状态，严禁把 API Key 存进前端 persist）
-- 本地数据：IndexedDB（Dexie v5）存助手/话题/消息/知识库与切片/技能；electron-store 存 API Key、MCP 与更新配置；userData/memories 存每助手 `MEMORY.md`
+- 本地数据：IndexedDB（Dexie v6）存助手/话题/消息/知识库与切片/技能/翻译历史；electron-store（结合 Windows DPAPI `safeStorage` 加密）存 API Key、WebDAV、MCP 与更新配置；userData/memories 存每助手 `MEMORY.md`
 - UI：Tailwind CSS + 轻量组件，Markdown 用 react-markdown + remark-gfm + rehype-highlight
 - 模型请求：主进程统一用官方 openai SDK（含 Anthropic 原生协议支持）
 - 文档解析：主进程使用纯 JS `pdf-parse` + `mammoth` + `xlsx`（零 Python 依赖、零重型向量数据库）

@@ -15,6 +15,7 @@ import {
   BookOpen,
   Brain,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Columns2,
@@ -49,6 +50,14 @@ import { useAppStore } from '../../../store/useAppStore'
 import type { Assistant, ChatAttachment, Message, Topic, WebSearchSource } from '../../../types'
 import { formatFriendlyError } from '../../../utils/errorMessages'
 import { isEmbeddingOrRerankModel } from '../../../utils/providerPresets'
+import {
+  describeReasoningProtocolMapping,
+  getReasoningMeta,
+  normalizeReasoningEffort,
+  REASONING_EFFORT_OPTIONS
+} from '../../../utils/reasoning'
+import { estimateCostCny, formatCnyCost, formatTokenCount } from '../../../utils/tokenStats'
+import { formatTopicTime, groupTopicsByTime } from '../../../utils/topicGrouping'
 import { ConfirmDialog } from './ConfirmDialog'
 import { RagSourcesCard } from './RagSourcesCard'
 import { ToolEventList } from './ToolEventList'
@@ -60,6 +69,35 @@ const MarkdownRenderer = lazy(() =>
 const ModelCompareModal = lazy(() =>
   import('./ModelCompareModal').then((m) => ({ default: m.ModelCompareModal }))
 )
+
+function ReasoningSignalBars({
+  bars,
+  active = true
+}: {
+  bars: 0 | 1 | 2 | 3
+  active?: boolean
+}): React.JSX.Element {
+  const heights = ['h-1.5', 'h-2.5', 'h-3.5']
+  return (
+    <span className="inline-flex items-end gap-[2px]" aria-hidden="true">
+      {heights.map((h, idx) => {
+        const lit = idx < bars
+        return (
+          <span
+            key={h}
+            className={`w-[3px] rounded-full transition-colors ${h} ${
+              lit
+                ? active
+                  ? 'bg-[#111113] dark:bg-[#F4F4F6]'
+                  : 'bg-zinc-600 dark:bg-zinc-300'
+                : 'bg-black/15 dark:bg-white/20'
+            }`}
+          />
+        )
+      })}
+    </span>
+  )
+}
 
 const ReasoningBlock = React.memo(function ReasoningBlock({
   reasoning,
@@ -293,7 +331,7 @@ const MessageBubble = React.memo(function MessageBubble({
               </div>
             </div>
           ) : (
-            <div className="rounded-2xl rounded-tr-md bg-[#F4F4F5] px-4 py-3 text-[15px] leading-[1.7] text-[#18181B] whitespace-pre-wrap break-words select-text dark:bg-[#2A2A2F] dark:text-[#F4F4F5]">
+            <div className="rounded-[20px] rounded-tr-[6px] border border-black/[0.06] bg-[#F2F2F5] px-4 py-3 text-[15px] leading-[1.72] text-[#111113] whitespace-pre-wrap break-words select-text dark:border-white/[0.07] dark:bg-[#232328] dark:text-[#F4F4F6]">
               {msg.content}
             </div>
           )}
@@ -312,16 +350,25 @@ const MessageBubble = React.memo(function MessageBubble({
           : undefined
       }
     >
-      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-zinc-200 bg-zinc-50 text-sm font-semibold text-zinc-700 dark:border-white/10 dark:bg-[#232327] dark:text-zinc-200">
-        {(assistant?.name || 'M').slice(0, 1)}
+      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-black/[0.08] bg-white/85 text-[15px] font-semibold text-zinc-700 shadow-sm dark:border-white/12 dark:bg-white/[0.08] dark:text-zinc-200">
+        {assistant?.avatar?.trim() || (assistant?.name || 'M').slice(0, 1)}
       </div>
 
       <div className="min-w-0 flex-1">
-        <div className="mb-1.5 flex items-center gap-2 text-[13px] text-zinc-400">
+        <div className="mb-1.5 flex flex-wrap items-center gap-2 text-[13px] text-zinc-400">
           <span className="font-semibold text-zinc-800 dark:text-zinc-200">
             {assistant?.name || '助手'}
           </span>
           {msg.modelId && <span className="font-mono text-[12px] text-zinc-400">{msg.modelId}</span>}
+          {msg.reasoningApplied && (
+            <span
+              title="本条回复主进程实际发送并生效的思考强度模式"
+              className="inline-flex items-center gap-1 rounded-full border border-black/[0.08] bg-black/[0.035] px-2 py-0.5 text-[11px] font-medium text-[#52525B] dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-[#A1A1AA]"
+            >
+              <Brain className="h-3 w-3" />
+              {msg.reasoningApplied}
+            </span>
+          )}
           {msg.status === 'streaming' && (
             <span className="text-[12.5px] text-zinc-500">正在回复...</span>
           )}
@@ -448,6 +495,24 @@ const MessageBubble = React.memo(function MessageBubble({
               删除
             </button>
           )}
+          {msg.usage && msg.status !== 'streaming' && msg.usage.totalTokens > 0 && (() => {
+            const cost = estimateCostCny(msg.modelId, msg.usage)
+            return (
+              <span
+                title={`输入 ${msg.usage.promptTokens} tokens · 输出 ${msg.usage.completionTokens} tokens · 总计 ${msg.usage.totalTokens} tokens${msg.usage.estimated ? '（服务商未返回 usage，基于文本本地估算）' : '（服务商真实上报）'}`}
+                className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-black/[0.06] bg-white/60 px-2.5 py-0.5 font-mono text-[11px] text-[#6E6E73] dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-[#98989D]"
+              >
+                <span>↑ {formatTokenCount(msg.usage.promptTokens)}</span>
+                <span>↓ {formatTokenCount(msg.usage.completionTokens)}</span>
+                {cost > 0 && (
+                  <span className="font-medium text-[#111113] dark:text-[#F4F4F6]">
+                    {msg.usage.estimated ? '≈' : ''}
+                    {formatCnyCost(cost)}
+                  </span>
+                )}
+              </span>
+            )
+          })()}
         </div>
       </div>
     </div>
@@ -589,24 +654,24 @@ const ChatMessageFeed = React.memo(function ChatMessageFeed({
       className="flex-1 overflow-y-auto px-6 py-6"
     >
       {messages.length === 0 ? (
-        <div className="mx-auto flex h-full max-w-[680px] flex-col items-center justify-center text-center">
-          <h1 className="text-[26px] font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
-            你好，今天想处理什么？
+        <div className="mx-auto flex h-full max-w-[620px] flex-col items-center justify-center text-center">
+          <h1 className="text-[28px] font-medium tracking-[-0.03em] text-[#111113] dark:text-[#F4F4F6]">
+            今天想处理什么？
           </h1>
-          <p className="mt-2 text-[14.5px] text-zinc-500 dark:text-zinc-400">
-            可以直接提问、粘贴截图、拖入文档，或让我制作 PPT / Word / Excel 放到桌面
+          <p className="mt-2.5 text-[14px] text-[#6E6E76] dark:text-[#8E8E96]">
+            提问、粘贴截图、拖入文档，或在工作区内直接生成代码与办公文件
           </p>
 
-          <div className="mt-7 flex w-full flex-col gap-2">
+          <div className="mt-8 flex w-full flex-col gap-2">
             {QUICK_STARTERS.map((prompt) => (
               <button
                 key={prompt}
                 type="button"
                 onClick={() => onPickStarter(prompt)}
-                className="flex items-center justify-between rounded-xl border border-zinc-200/90 bg-zinc-50/70 px-4 py-3 text-left text-[14px] text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-100/80 dark:border-white/[0.08] dark:bg-[#232327]/70 dark:text-zinc-200 dark:hover:border-white/15 dark:hover:bg-[#2A2A2F]"
+                className="flex items-center justify-between rounded-xl border border-black/[0.07] bg-white/80 px-4 py-3 text-left text-[13.5px] text-[#3A3A40] transition-all duration-150 hover:border-black/[0.15] hover:bg-white hover:text-[#111113] active:scale-[0.995] dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-[#C8C8D0] dark:hover:border-white/[0.16] dark:hover:bg-white/[0.06] dark:hover:text-[#F4F4F6]"
               >
                 <span>{prompt}</span>
-                <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400" />
+                <ChevronRight className="h-4 w-4 shrink-0 text-[#8E8E96]" />
               </button>
             ))}
           </div>
@@ -654,6 +719,7 @@ const ChatComposer = React.memo(
     ref
   ): React.JSX.Element {
     const {
+      providers,
       skills,
       knowledgeBases,
       mcpServers,
@@ -667,6 +733,7 @@ const ChatComposer = React.memo(
       setActiveView
     } = useAppStore(
       useShallow((s) => ({
+        providers: s.providers,
         skills: s.skills,
         knowledgeBases: s.knowledgeBases,
         mcpServers: s.mcpServers,
@@ -684,8 +751,17 @@ const ChatComposer = React.memo(
     const [input, setInput] = useState('')
     const [attachments, setAttachments] = useState<ChatAttachment[]>([])
     const [webSearchOn, setWebSearchOn] = useState(false)
-    const [activePopover, setActivePopover] = useState<'params' | 'kb' | 'mcp' | null>(null)
+    const [activePopover, setActivePopover] = useState<
+      'params' | 'kb' | 'mcp' | 'thinking' | null
+    >(null)
     const popoverAreaRef = useRef<HTMLDivElement | null>(null)
+
+    const currentProvider = useMemo(
+      () => providers.find((p) => p.id === currentAssistant?.providerId) ?? null,
+      [providers, currentAssistant?.providerId]
+    )
+    const reasoningEffort = normalizeReasoningEffort(currentAssistant?.reasoningEffort)
+    const reasoningMeta = getReasoningMeta(reasoningEffort)
 
     useImperativeHandle(
       ref,
@@ -827,8 +903,8 @@ const ChatComposer = React.memo(
         <div ref={popoverAreaRef} className="relative mx-auto max-w-[780px]">
           {/* 斜杠技能浮层 */}
           {slashMatches.length > 0 && (
-            <div className="absolute bottom-full left-0 mb-2 w-full max-w-md overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-xl dark:border-white/10 dark:bg-[#232327]">
-              <div className="border-b border-zinc-100 px-3.5 py-2 text-[12.5px] font-medium text-zinc-500 dark:border-white/[0.06]">
+            <div className="apple-glass-popover absolute bottom-full left-0 mb-2 w-full max-w-md overflow-hidden rounded-2xl">
+              <div className="border-b border-black/[0.06] px-3.5 py-2 text-[12px] font-semibold text-zinc-500 dark:border-white/[0.08]">
                 快捷技能
               </div>
               {slashMatches.map((s) => (
@@ -836,7 +912,7 @@ const ChatComposer = React.memo(
                   key={s.id}
                   type="button"
                   onClick={() => setInput(`/${s.name} `)}
-                  className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-[13.5px] hover:bg-zinc-100 dark:hover:bg-white/[0.06]"
+                  className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-[13.5px] transition hover:bg-[#007AFF]/[0.08] dark:hover:bg-white/[0.07]"
                 >
                   <span className="font-mono font-medium text-zinc-900 dark:text-zinc-100">
                     /{s.name}
@@ -847,9 +923,78 @@ const ChatComposer = React.memo(
             </div>
           )}
 
+          {/* 思考强度可视化浮层（关闭 / 低思考 / 中思考 / 高思考） */}
+          {activePopover === 'thinking' && currentAssistant && (
+            <div className="apple-glass-popover absolute bottom-full left-0 mb-2 w-[360px] overflow-hidden rounded-2xl p-4">
+              <div className="mb-2.5 flex items-center justify-between">
+                <div className="flex items-center gap-2 text-[14px] font-semibold text-zinc-900 dark:text-zinc-100">
+                  <Brain className="h-4 w-4 text-[#007AFF] dark:text-[#64D2FF]" />
+                  <span>思考强度调节</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActivePopover(null)}
+                  className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="space-y-1.5">
+                {REASONING_EFFORT_OPTIONS.map((opt) => {
+                  const active = reasoningEffort === opt.value
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        void updateAssistant({
+                          ...currentAssistant,
+                          reasoningEffort: opt.value
+                        })
+                        setActivePopover(null)
+                      }}
+                      className={`flex w-full items-start justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition ${
+                        active
+                          ? 'border-black/[0.16] bg-black/[0.05] dark:border-white/[0.18] dark:bg-white/[0.09]'
+                          : 'border-black/[0.06] bg-white/60 hover:bg-black/[0.025] dark:border-white/[0.08] dark:bg-white/[0.02] dark:hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <div className="mt-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-black/[0.045] dark:bg-white/[0.08]">
+                          <ReasoningSignalBars bars={opt.bars} active={active} />
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[13px] font-medium text-[#111113] dark:text-[#F4F4F6]">
+                              {opt.label}
+                            </span>
+                            <span className="rounded-md bg-black/[0.05] px-1.5 py-0.5 font-mono text-[10.5px] text-[#6E6E76] dark:bg-white/[0.09] dark:text-[#9A9AA3]">
+                              {opt.budgetHint}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[11.5px] leading-relaxed text-[#6E6E76] dark:text-[#9A9AA3]">
+                            {opt.desc}
+                          </p>
+                        </div>
+                      </div>
+                      {active && (
+                        <Check className="mt-1 h-4 w-4 shrink-0 text-[#111113] dark:text-[#F4F4F6]" />
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+
+              <div className="mt-3 rounded-xl bg-black/[0.035] px-3 py-2 text-[11.5px] leading-relaxed text-[#515154] dark:bg-white/[0.05] dark:text-[#AEAEB2]">
+                {describeReasoningProtocolMapping(currentProvider?.type, reasoningEffort)}
+              </div>
+            </div>
+          )}
+
           {/* 知识库浮层 */}
           {activePopover === 'kb' && currentAssistant && (
-            <div className="absolute bottom-full left-0 mb-2 w-80 overflow-hidden rounded-xl border border-zinc-200 bg-white p-4 shadow-xl dark:border-white/10 dark:bg-[#232327]">
+            <div className="apple-glass-popover absolute bottom-full left-0 mb-2 w-80 overflow-hidden rounded-2xl p-4">
               <div className="mb-3 flex items-center justify-between text-[14px] font-semibold text-zinc-900 dark:text-zinc-100">
                 <span>绑定知识库</span>
                 <button
@@ -912,7 +1057,7 @@ const ChatComposer = React.memo(
 
           {/* MCP 浮层 */}
           {activePopover === 'mcp' && currentAssistant && (
-            <div className="absolute bottom-full left-24 mb-2 w-80 overflow-hidden rounded-xl border border-zinc-200 bg-white p-4 shadow-xl dark:border-white/10 dark:bg-[#232327]">
+            <div className="apple-glass-popover absolute bottom-full left-24 mb-2 w-80 overflow-hidden rounded-2xl p-4">
               <div className="mb-3 flex items-center justify-between text-[14px] font-semibold text-zinc-900 dark:text-zinc-100">
                 <span>扩展工具（MCP）</span>
                 <button
@@ -968,7 +1113,7 @@ const ChatComposer = React.memo(
 
           {/* 参数浮层 */}
           {activePopover === 'params' && currentAssistant && (
-            <div className="absolute bottom-full left-44 mb-2 w-72 rounded-xl border border-zinc-200 bg-white p-4 shadow-xl dark:border-white/10 dark:bg-[#232327]">
+            <div className="apple-glass-popover absolute bottom-full left-44 mb-2 w-72 rounded-2xl p-4">
               <div className="mb-3 flex items-center justify-between text-[14px] font-semibold text-zinc-900 dark:text-zinc-100">
                 <span>对话参数</span>
                 <button
@@ -1042,7 +1187,7 @@ const ChatComposer = React.memo(
             </div>
           )}
 
-          <div className="overflow-hidden rounded-2xl border border-zinc-300/90 bg-white shadow-sm transition focus-within:border-zinc-500 dark:border-white/15 dark:bg-[#232327] dark:focus-within:border-zinc-400">
+          <div className="apple-glass-composer overflow-hidden rounded-[22px] transition">
             {attachments.length > 0 && (
               <div className="flex flex-wrap gap-2 border-b border-zinc-100 bg-zinc-50/80 px-4 py-2.5 dark:border-white/[0.06] dark:bg-white/[0.02]">
                 {attachments.map((att) => (
@@ -1102,6 +1247,23 @@ const ChatComposer = React.memo(
 
                 <button
                   type="button"
+                  onClick={() => setActivePopover((p) => (p === 'thinking' ? null : 'thinking'))}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] transition ${
+                    reasoningEffort !== 'off' || activePopover === 'thinking'
+                      ? 'bg-black/[0.065] font-medium text-[#111113] dark:bg-white/[0.11] dark:text-[#F4F4F6]'
+                      : 'text-[#636369] hover:bg-black/[0.04] hover:text-[#111113] dark:text-[#9A9AA3] dark:hover:bg-white/[0.07] dark:hover:text-[#F4F4F6]'
+                  }`}
+                  title={`调节模型思考强度（当前：${reasoningMeta.label}）`}
+                >
+                  <ReasoningSignalBars
+                    bars={reasoningMeta.bars}
+                    active={reasoningEffort !== 'off'}
+                  />
+                  <span>{reasoningMeta.shortLabel}</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => {
                     const next = !webSearchOn
                     setWebSearchOn(next)
@@ -1111,8 +1273,8 @@ const ChatComposer = React.memo(
                   }}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] transition ${
                     webSearchOn
-                      ? 'bg-blue-50 font-medium text-blue-700 dark:bg-blue-500/20 dark:text-blue-300'
-                      : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-white/[0.08]'
+                      ? 'bg-black/[0.065] font-medium text-[#111113] dark:bg-white/[0.11] dark:text-[#F4F4F6]'
+                      : 'text-[#636369] hover:bg-black/[0.04] hover:text-[#111113] dark:text-[#9A9AA3] dark:hover:bg-white/[0.07] dark:hover:text-[#F4F4F6]'
                   }`}
                 >
                   <Globe className="h-4 w-4" />
@@ -1124,8 +1286,8 @@ const ChatComposer = React.memo(
                   onClick={() => void handleQuickToggleTools()}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] transition ${
                     currentAssistant?.toolsEnabled
-                      ? 'bg-emerald-50 font-medium text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
-                      : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-white/[0.08]'
+                      ? 'bg-black/[0.065] font-medium text-[#111113] dark:bg-white/[0.11] dark:text-[#F4F4F6]'
+                      : 'text-[#636369] hover:bg-black/[0.04] hover:text-[#111113] dark:text-[#9A9AA3] dark:hover:bg-white/[0.07] dark:hover:text-[#F4F4F6]'
                   }`}
                   title="开关本地文件与文档制作能力"
                 >
@@ -1185,10 +1347,10 @@ const ChatComposer = React.memo(
                 type="button"
                 onClick={() => void handleSendOrStop()}
                 disabled={!isStreamingHere && !input.trim() && attachments.length === 0}
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition ${
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition ${
                   isStreamingHere
-                    ? 'bg-red-600 text-white hover:bg-red-700'
-                    : 'bg-zinc-900 text-white hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-25 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200'
+                    ? 'bg-[#FF3B30] text-white hover:bg-[#E02E24]'
+                    : 'apple-btn-primary disabled:cursor-not-allowed disabled:opacity-30'
                 }`}
                 title={isStreamingHere ? '停止生成' : '发送 (Enter)'}
               >
@@ -1211,6 +1373,7 @@ export function ChatView(): React.JSX.Element {
     providers,
     assistants,
     topics,
+    topicCountsByAssistant,
     hasMessages,
     isSidebarCollapsed,
     toggleSidebarCollapsed,
@@ -1236,6 +1399,7 @@ export function ChatView(): React.JSX.Element {
       providers: s.providers,
       assistants: s.assistants,
       topics: s.topics,
+      topicCountsByAssistant: s.topicCountsByAssistant,
       hasMessages: s.messages.length > 0,
       isSidebarCollapsed: s.isSidebarCollapsed,
       toggleSidebarCollapsed: s.toggleSidebarCollapsed,
@@ -1259,7 +1423,7 @@ export function ChatView(): React.JSX.Element {
     }))
   )
 
-  const [drawerTab, setDrawerTab] = useState<'assistants' | 'topics'>('topics')
+  const [assistantsExpanded, setAssistantsExpanded] = useState(true)
   const [sidebarSearch, setSidebarSearch] = useState('')
   const [isDraggingFiles, setIsDraggingFiles] = useState(false)
   const [showCompareModal, setShowCompareModal] = useState(false)
@@ -1309,19 +1473,13 @@ export function ChatView(): React.JSX.Element {
     [providers, currentAssistant]
   )
 
-  const filteredAssistants = useMemo(() => {
-    const q = sidebarSearch.trim().toLowerCase()
-    if (!q) return assistants
-    return assistants.filter(
-      (a) => a.name.toLowerCase().includes(q) || a.modelId.toLowerCase().includes(q)
-    )
-  }, [assistants, sidebarSearch])
-
   const filteredTopics = useMemo(() => {
     const q = sidebarSearch.trim().toLowerCase()
     if (!q) return topics
     return topics.filter((t) => t.title.toLowerCase().includes(q))
   }, [topics, sidebarSearch])
+
+  const groupedTopics = useMemo(() => groupTopicsByTime(filteredTopics), [filteredTopics])
 
   const handlePickStarter = useCallback((prompt: string) => {
     composerRef.current?.setPrompt(prompt)
@@ -1413,102 +1571,111 @@ export function ChatView(): React.JSX.Element {
 
   const needsSetup =
     !currentProvider ||
-    ((currentProvider.type === 'openai-compatible' || currentProvider.type === 'anthropic') &&
-      !currentProvider.apiKey.trim()) ||
+    (currentProvider.type !== 'ollama' && !currentProvider.apiKey.trim()) ||
     !currentAssistant?.modelId.trim()
 
   return (
-    <div className="flex h-full w-full overflow-hidden bg-white dark:bg-[#1C1C1F]">
-      {/* 左侧边栏：清爽中性灰、大字号、零多余角标 */}
+    <div className="flex h-full w-full overflow-hidden bg-transparent">
+      {/* 左侧边栏：两层清晰父子架构（上层：我的助手锚点区 → 下层：当前助手的分组对话区） */}
       {!isSidebarCollapsed && (
-        <aside className="flex w-[276px] shrink-0 flex-col border-r border-zinc-200/90 bg-[#F9F9FA] dark:border-white/[0.07] dark:bg-[#161618]">
-          <div className="p-3 pb-2">
-            <div className="grid grid-cols-2 rounded-xl bg-zinc-200/70 p-1 dark:bg-white/[0.06]">
+        <aside className="apple-glass-sidebar flex w-[292px] shrink-0 flex-col overflow-hidden">
+          {/* Level 1：我的助手分区（可一键折叠成当前助手锚点条） */}
+          <div className="shrink-0 border-b border-black/[0.065] dark:border-white/[0.075]">
+            <div className="flex items-center justify-between px-3.5 pb-1.5 pt-3">
               <button
                 type="button"
-                onClick={() => setDrawerTab('topics')}
-                className={`rounded-lg py-1.5 text-[13.5px] font-medium transition ${
-                  drawerTab === 'topics'
-                    ? 'bg-white text-zinc-900 shadow-sm dark:bg-[#27272B] dark:text-zinc-100'
-                    : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'
-                }`}
+                onClick={() => setAssistantsExpanded((v) => !v)}
+                className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold tracking-wide text-[#6E6E73] transition hover:text-[#1D1D1F] dark:text-[#98989D] dark:hover:text-[#F5F5F7]"
+                title={assistantsExpanded ? '折叠助手列表' : '展开全部助手'}
               >
-                对话列表
-              </button>
-              <button
-                type="button"
-                onClick={() => setDrawerTab('assistants')}
-                className={`rounded-lg py-1.5 text-[13.5px] font-medium transition ${
-                  drawerTab === 'assistants'
-                    ? 'bg-white text-zinc-900 shadow-sm dark:bg-[#27272B] dark:text-zinc-100'
-                    : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'
-                }`}
-              >
-                我的助手 ({assistants.length})
-              </button>
-            </div>
-
-            <div className="mt-2.5 flex items-center gap-2">
-              <div className="relative flex-1">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-                <input
-                  value={sidebarSearch}
-                  onChange={(e) => setSidebarSearch(e.target.value)}
-                  placeholder={drawerTab === 'assistants' ? '搜索助手...' : '搜索对话...'}
-                  className="w-full rounded-xl border border-zinc-200 bg-white py-1.5 pl-8 pr-3 text-[13.5px] text-zinc-800 placeholder-zinc-400 focus:border-zinc-400 focus:outline-none dark:border-white/[0.08] dark:bg-[#1E1E22] dark:text-zinc-100 select-text"
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                    assistantsExpanded ? '' : '-rotate-90'
+                  }`}
                 />
-              </div>
-              {drawerTab === 'assistants' ? (
+                <span>我的助手</span>
+                <span className="rounded-full bg-black/[0.06] px-1.5 py-0.2 font-mono text-[10.5px] text-[#515154] dark:bg-white/[0.1] dark:text-[#AEAEB2]">
+                  {assistants.length}
+                </span>
+              </button>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveView('market')}
+                  className="flex h-6 w-6 items-center justify-center rounded-lg text-[#6E6E73] transition hover:bg-black/[0.06] hover:text-[#1D1D1F] dark:text-[#98989D] dark:hover:bg-white/[0.1] dark:hover:text-white"
+                  title="浏览助手广场"
+                >
+                  <Store className="h-3.5 w-3.5" />
+                </button>
                 <button
                   type="button"
                   onClick={() => openAssistantModal(null)}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-white transition hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+                  className="flex h-6 w-6 items-center justify-center rounded-lg text-[#636369] transition hover:bg-black/[0.06] hover:text-[#111113] dark:text-[#9A9AA3] dark:hover:bg-white/[0.1] dark:hover:text-[#F4F4F6]"
                   title="新建助手"
                 >
-                  <Plus className="h-4 w-4" />
+                  <Plus className="h-3.5 w-3.5" strokeWidth={2.2} />
                 </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void createTopic()}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-white transition hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
-                  title="新建对话"
-                >
-                  <MessageSquarePlus className="h-4 w-4" />
-                </button>
-              )}
+              </div>
             </div>
-          </div>
 
-          <div className="flex-1 overflow-y-auto px-2.5 pb-3 space-y-1">
-            {drawerTab === 'assistants' ? (
-              <>
-                {filteredAssistants.map((asst) => {
+            {assistantsExpanded ? (
+              <div className="max-h-[196px] space-y-1 overflow-y-auto px-2 pb-2.5">
+                {assistants.map((asst) => {
                   const active = asst.id === currentAssistantId
+                  const count = topicCountsByAssistant[asst.id] ?? (active ? topics.length : 0)
+                  const avatarText = asst.avatar?.trim() || asst.name.slice(0, 1)
                   return (
                     <div
                       key={asst.id}
-                      onClick={() => {
-                        void selectAssistant(asst.id)
-                        setDrawerTab('topics')
-                      }}
-                      className={`group flex cursor-pointer items-center justify-between rounded-xl px-3 py-2.5 transition ${
+                      onClick={() => void selectAssistant(asst.id)}
+                      className={`group relative flex cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2 transition ${
                         active
-                          ? 'bg-zinc-200/80 text-zinc-950 dark:bg-white/[0.1] dark:text-white'
-                          : 'text-zinc-700 hover:bg-zinc-200/50 dark:text-zinc-300 dark:hover:bg-white/[0.05]'
+                          ? 'bg-white text-[#111113] shadow-[0_1px_2px_rgba(17,17,19,0.06)] ring-1 ring-black/[0.07] dark:bg-white/[0.09] dark:text-[#F4F4F6] dark:ring-white/[0.1]'
+                          : 'text-[#52525B] hover:bg-black/[0.035] dark:text-[#9A9AA3] dark:hover:bg-white/[0.05]'
                       }`}
                     >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white text-[13px] font-semibold text-zinc-700 dark:border-white/10 dark:bg-[#232327] dark:text-zinc-200">
-                          {asst.name.slice(0, 1)}
+                      {active && (
+                        <span className="absolute bottom-2 left-0.5 top-2 w-[2.5px] rounded-full bg-[#111113] dark:bg-[#F4F4F6]" />
+                      )}
+
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5 pl-1">
+                        <span
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] text-[15px] transition ${
+                            active
+                              ? 'bg-[#111113] text-white dark:bg-[#F4F4F6] dark:text-[#09090B]'
+                              : 'border border-black/[0.07] bg-white/80 text-[#3A3A40] dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-[#D4D4DC]'
+                          }`}
+                        >
+                          {avatarText}
                         </span>
-                        <div className="min-w-0">
-                          <div className="truncate text-[14px] font-medium">{asst.name}</div>
-                          <div className="truncate font-mono text-[12px] text-zinc-400">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-[13.5px] font-semibold leading-tight">
+                              {asst.name}
+                            </span>
+                            {asst.toolsEnabled && (
+                              <Wrench
+                                className="h-3 w-3 shrink-0 text-emerald-600/80 dark:text-emerald-400/80"
+                                aria-label="已开启本地执行"
+                              />
+                            )}
+                            {asst.kbEnabled && (asst.kbIds?.length ?? 0) > 0 && (
+                              <BookOpen
+                                className="h-3 w-3 shrink-0 text-[#007AFF]/80 dark:text-[#64D2FF]/80"
+                                aria-label="已绑定知识库"
+                              />
+                            )}
+                          </div>
+                          <div className="mt-0.5 truncate font-mono text-[11px] text-[#86868B] dark:text-[#8E8E93]">
                             {asst.modelId || '未选模型'}
                           </div>
                         </div>
                       </div>
+
+                      <span className="shrink-0 rounded-md bg-black/[0.045] px-1.5 py-0.5 font-mono text-[10.5px] text-[#6E6E73] group-hover:hidden dark:bg-white/[0.08] dark:text-[#98989D]">
+                        {count}
+                      </span>
 
                       <div
                         className="hidden shrink-0 items-center gap-0.5 group-hover:flex"
@@ -1517,8 +1684,8 @@ export function ChatView(): React.JSX.Element {
                         <button
                           type="button"
                           onClick={() => openAssistantModal(asst.id)}
-                          className="rounded-lg p-1.5 text-zinc-500 hover:bg-white hover:text-zinc-900 dark:hover:bg-white/10"
-                          title="助手设置"
+                          className="rounded-lg p-1 text-[#6E6E73] hover:bg-black/[0.06] hover:text-[#1D1D1F] dark:hover:bg-white/12 dark:hover:text-white"
+                          title="配置助手"
                         >
                           <Settings2 className="h-3.5 w-3.5" />
                         </button>
@@ -1526,7 +1693,7 @@ export function ChatView(): React.JSX.Element {
                           <button
                             type="button"
                             onClick={() => setPendingDeleteAssistant(asst)}
-                            className="rounded-lg p-1.5 text-zinc-500 hover:bg-white hover:text-red-600 dark:hover:bg-white/10"
+                            className="rounded-lg p-1 text-[#6E6E73] hover:bg-red-500/10 hover:text-[#FF3B30]"
                             title="删除助手"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -1536,111 +1703,228 @@ export function ChatView(): React.JSX.Element {
                     </div>
                   )
                 })}
+              </div>
+            ) : (
+              currentAssistant && (
+                <div className="px-2 pb-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setAssistantsExpanded(true)}
+                    className="flex w-full items-center justify-between gap-2 rounded-xl bg-white/85 px-2.5 py-2 text-left shadow-sm ring-1 ring-[#007AFF]/18 transition hover:bg-white dark:bg-white/[0.1] dark:ring-[#0A84FF]/28"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#007AFF]/12 text-[14px] dark:bg-[#0A84FF]/22">
+                        {currentAssistant.avatar?.trim() || currentAssistant.name.slice(0, 1)}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="truncate text-[13px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                          {currentAssistant.name}
+                        </div>
+                        <div className="truncate font-mono text-[10.5px] text-[#86868B]">
+                          {currentAssistant.modelId || '未选模型'}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="shrink-0 text-[11px] font-medium text-[#007AFF] dark:text-[#64D2FF]">
+                      切换
+                    </span>
+                  </button>
+                </div>
+              )
+            )}
+          </div>
 
+          {/* Level 2 & 3：当前助手名下对话（清晰归属标识 + 置顶/时间自动分层） */}
+          <div className="flex min-h-0 flex-1 flex-col bg-black/[0.015] dark:bg-black/[0.12]">
+            <div className="shrink-0 px-3.5 pb-2 pt-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span className="shrink-0 text-[11.5px] font-semibold tracking-wide text-[#6E6E73] dark:text-[#98989D]">
+                    对话列表
+                  </span>
+                  {currentAssistant && (
+                    <span className="truncate rounded-full bg-black/[0.05] px-2 py-0.5 text-[11px] font-medium text-[#515154] dark:bg-white/[0.08] dark:text-[#AEAEB2]">
+                      {currentAssistant.name}
+                    </span>
+                  )}
+                </div>
                 <button
                   type="button"
-                  onClick={() => setActiveView('market')}
-                  className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-zinc-300 py-2.5 text-[13.5px] font-medium text-zinc-500 transition hover:border-zinc-400 hover:text-zinc-900 dark:border-white/15 dark:text-zinc-400 dark:hover:text-zinc-100"
+                  onClick={() => void createTopic()}
+                  className="apple-btn-primary inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-[12px] font-medium transition"
+                  title="在当前助手下新建对话"
                 >
-                  <Store className="h-4 w-4" />
-                  浏览助手广场
+                  <MessageSquarePlus className="h-3.5 w-3.5" />
+                  <span>新对话</span>
                 </button>
-              </>
-            ) : (
-              filteredTopics.map((topic) => {
-                const active = topic.id === currentTopicId
-                const isRenaming = renamingTopicId === topic.id
-                return (
-                  <div
-                    key={topic.id}
-                    onClick={() => {
-                      if (!isRenaming) void selectTopic(topic.id)
-                    }}
-                    className={`group flex cursor-pointer items-center justify-between rounded-xl px-3 py-2.5 transition ${
-                      active
-                        ? 'bg-zinc-200/80 font-medium text-zinc-950 dark:bg-white/[0.1] dark:text-white'
-                        : 'text-zinc-600 hover:bg-zinc-200/45 dark:text-zinc-400 dark:hover:bg-white/[0.05]'
-                    }`}
+              </div>
+
+              <div className="relative mt-2">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#86868B]" />
+                <input
+                  value={sidebarSearch}
+                  onChange={(e) => setSidebarSearch(e.target.value)}
+                  placeholder="筛选当前助手的对话..."
+                  className="apple-input w-full rounded-xl py-1.5 pl-8 pr-7 text-[12.5px] text-[#1D1D1F] placeholder-[#86868B] dark:text-[#F5F5F7] dark:placeholder-[#8E8E93] select-text"
+                />
+                {sidebarSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setSidebarSearch('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-[#86868B] hover:text-[#1D1D1F] dark:hover:text-white"
+                    title="清空筛选"
                   >
-                    {isRenaming ? (
-                      <input
-                        autoFocus
-                        value={renameDraft}
-                        onChange={(e) => setRenameDraft(e.target.value)}
-                        onBlur={() => void commitRenameTopic()}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') void commitRenameTopic()
-                          if (e.key === 'Escape') setRenamingTopicId(null)
-                        }}
-                        onClick={(e) => e.stopPropagation()}
-                        className="w-full rounded-lg border border-zinc-400 bg-white px-2 py-1 text-[13.5px] focus:outline-none dark:bg-zinc-900 dark:text-zinc-100 select-text"
-                      />
-                    ) : (
-                      <>
-                        <div className="flex min-w-0 flex-1 items-center gap-2">
-                          {topic.pinned && (
-                            <Pin className="h-3.5 w-3.5 shrink-0 fill-zinc-600 text-zinc-600 dark:fill-zinc-300 dark:text-zinc-300" />
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate text-[14px]">{topic.title}</div>
-                            {streamingTopicId === topic.id && (
-                              <div className="text-[12px] text-blue-600 dark:text-blue-400">正在回复...</div>
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-2 pb-3">
+              {groupedTopics.length === 0 ? (
+                <div className="px-3 py-10 text-center text-xs text-[#86868B]">
+                  {sidebarSearch.trim() ? (
+                    <div className="space-y-2">
+                      <div>没有找到匹配「{sidebarSearch.trim()}」的对话</div>
+                      <button
+                        type="button"
+                        onClick={() => setSidebarSearch('')}
+                        className="text-[#007AFF] hover:underline dark:text-[#64D2FF]"
+                      >
+                        清空筛选条件
+                      </button>
+                    </div>
+                  ) : (
+                    '暂无对话，点击上方「新对话」开始聊天'
+                  )}
+                </div>
+              ) : (
+                groupedTopics.map((group, groupIndex) => (
+                  <div key={group.key} className={groupIndex > 0 ? 'mt-3' : 'mt-0.5'}>
+                    <div className="flex items-center justify-between px-2.5 pb-1 pt-0.5 text-[11px] font-semibold tracking-wide text-[#86868B] dark:text-[#8E8E93]">
+                      <span className="inline-flex items-center gap-1">
+                        {group.key === 'pinned' && (
+                          <Pin className="h-3 w-3 text-[#007AFF] dark:text-[#64D2FF]" />
+                        )}
+                        {group.label}
+                      </span>
+                      <span className="font-mono text-[10px] opacity-75">{group.topics.length}</span>
+                    </div>
+
+                    <div className="space-y-0.5">
+                      {group.topics.map((topic) => {
+                        const active = topic.id === currentTopicId
+                        const isRenaming = renamingTopicId === topic.id
+                        const isStreamingTopic = streamingTopicId === topic.id
+                        return (
+                          <div
+                            key={topic.id}
+                            onClick={() => {
+                              if (!isRenaming) void selectTopic(topic.id)
+                            }}
+                            className={`group relative flex cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2 transition ${
+                              active
+                                ? 'bg-white/92 font-medium text-[#1D1D1F] shadow-sm ring-1 ring-black/[0.06] dark:bg-white/[0.12] dark:text-white dark:ring-white/[0.1]'
+                                : 'text-[#3A3A3C] hover:bg-white/60 dark:text-[#AEAEB2] dark:hover:bg-white/[0.06]'
+                            }`}
+                          >
+                            {active && (
+                              <span className="absolute bottom-2 left-0.5 top-2 w-[2.5px] rounded-full bg-[#111113] dark:bg-[#F4F4F6]" />
+                            )}
+
+                            {isRenaming ? (
+                              <input
+                                autoFocus
+                                value={renameDraft}
+                                onChange={(e) => setRenameDraft(e.target.value)}
+                                onBlur={() => void commitRenameTopic()}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') void commitRenameTopic()
+                                  if (e.key === 'Escape') setRenamingTopicId(null)
+                                }}
+                                onClick={(e) => e.stopPropagation()}
+                                className="w-full rounded-lg border border-[#007AFF]/50 bg-white px-2 py-1 text-[13px] focus:outline-none dark:bg-zinc-900 dark:text-zinc-100 select-text"
+                              />
+                            ) : (
+                              <>
+                                <div className="flex min-w-0 flex-1 items-center gap-1.5 pl-1">
+                                  {isStreamingTopic && (
+                                    <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[#111113] dark:bg-[#F4F4F6]" />
+                                  )}
+                                  <div className="min-w-0 flex-1">
+                                    <div className="truncate text-[13px] leading-snug">
+                                      {topic.title}
+                                    </div>
+                                    {isStreamingTopic && (
+                                      <div className="text-[11px] text-[#636369] dark:text-[#9A9AA3]">
+                                        正在回复...
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <span className="shrink-0 font-mono text-[10.5px] text-[#86868B] group-hover:hidden dark:text-[#8E8E93]">
+                                  {formatTopicTime(topic.updatedAt || topic.createdAt)}
+                                </span>
+
+                                <div
+                                  className="hidden shrink-0 items-center gap-0.5 group-hover:flex"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => void togglePinTopic(topic.id)}
+                                    className={`rounded-md p-1 hover:bg-black/[0.06] dark:hover:bg-white/12 ${
+                                      topic.pinned
+                                        ? 'text-[#007AFF] dark:text-[#64D2FF]'
+                                        : 'text-[#86868B]'
+                                    }`}
+                                    title={topic.pinned ? '取消置顶' : '置顶'}
+                                  >
+                                    <Pin className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => startRenameTopic(topic.id, topic.title)}
+                                    className="rounded-md p-1 text-[#86868B] hover:bg-black/[0.06] hover:text-[#1D1D1F] dark:hover:bg-white/12 dark:hover:text-white"
+                                    title="重命名"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPendingDeleteTopic(topic)}
+                                    className="rounded-md p-1 text-[#86868B] hover:bg-red-500/10 hover:text-[#FF3B30]"
+                                    title="删除"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              </>
                             )}
                           </div>
-                        </div>
-
-                        <div
-                          className="hidden shrink-0 items-center gap-0.5 group-hover:flex"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => void togglePinTopic(topic.id)}
-                            className={`rounded p-1 hover:bg-white dark:hover:bg-white/10 ${
-                              topic.pinned ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-400'
-                            }`}
-                            title={topic.pinned ? '取消置顶' : '置顶'}
-                          >
-                            <Pin className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => startRenameTopic(topic.id, topic.title)}
-                            className="rounded p-1 text-zinc-400 hover:bg-white hover:text-zinc-800 dark:hover:bg-white/10"
-                            title="重命名"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setPendingDeleteTopic(topic)}
-                            className="rounded p-1 text-zinc-400 hover:bg-white hover:text-red-600 dark:hover:bg-white/10"
-                            title="删除"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </>
-                    )}
+                        )
+                      })}
+                    </div>
                   </div>
-                )
-              })
-            )}
+                ))
+              )}
+            </div>
           </div>
         </aside>
       )}
 
-      {/* 右侧主聊天画布 */}
+      {/* 右侧主聊天毛玻璃画布 */}
       <section
         onDragEnter={handleDragEnter}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-[#1C1C1F]"
+        className="apple-glass-canvas relative flex min-w-0 flex-1 flex-col overflow-hidden"
       >
         {isDraggingFiles && (
-          <div className="pointer-events-none absolute inset-4 z-30 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-zinc-400 bg-white/90 backdrop-blur-sm dark:border-zinc-500 dark:bg-[#1C1C1F]/90">
-            <Upload className="mb-3 h-10 w-10 text-zinc-700 dark:text-zinc-200" />
+          <div className="apple-glass-modal pointer-events-none absolute inset-4 z-30 flex flex-col items-center justify-center rounded-3xl border-2 border-dashed border-[#007AFF]/50">
+            <Upload className="mb-3 h-10 w-10 text-[#007AFF] dark:text-[#0A84FF]" />
             <div className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
               松开鼠标，将文件添加到当前对话
             </div>
@@ -1650,8 +1934,8 @@ export function ChatView(): React.JSX.Element {
           </div>
         )}
 
-        {/* 极简安静的对话顶栏 */}
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-zinc-200/80 bg-white px-5 py-3 dark:border-white/[0.07] dark:bg-[#1C1C1F]">
+        {/* 极简安静的苹果毛玻璃对话顶栏 */}
+        <header className="apple-glass-header flex shrink-0 items-center justify-between gap-3 px-5 py-3">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"

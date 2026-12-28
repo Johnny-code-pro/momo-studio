@@ -28,21 +28,21 @@ export class ErrorBoundary extends React.Component<
   override render(): React.ReactNode {
     if (this.state.hasError) {
       return (
-        <div className="flex h-full w-full flex-col items-center justify-center bg-white p-8 text-center text-[#18181B] dark:bg-[#141416] dark:text-[#ECECEF]">
-          <div className="max-w-md space-y-4">
-            <h1 className="text-lg font-semibold">界面遇到了一点问题</h1>
-            <p className="text-sm text-zinc-500 dark:text-zinc-400">
+        <div className="flex h-full w-full flex-col items-center justify-center bg-[#F5F6FA] p-8 text-center text-[#1D1D1F] dark:bg-[#0D0E12] dark:text-[#F5F5F7]">
+          <div className="apple-glass-card max-w-md space-y-4 rounded-3xl p-7">
+            <h1 className="text-lg font-semibold tracking-tight">界面遇到了一点问题</h1>
+            <p className="text-sm text-[#6E6E73] dark:text-[#98989D]">
               你的本地对话和配置都已安全保存，点击下方按钮即可重新加载界面。
             </p>
             {this.state.message && (
-              <pre className="max-h-32 overflow-auto rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-left font-mono text-xs text-zinc-600 dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-300 select-text">
+              <pre className="max-h-32 overflow-auto rounded-xl border border-black/[0.08] bg-white/60 p-3 text-left font-mono text-xs text-[#515154] dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-[#AEAEB2] select-text">
                 {this.state.message}
               </pre>
             )}
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="rounded-lg bg-zinc-900 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+              className="apple-btn-primary rounded-xl px-5 py-2.5 text-sm font-medium transition"
             >
               重新加载界面
             </button>

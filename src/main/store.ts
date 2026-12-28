@@ -3,9 +3,12 @@ import Store from 'electron-store'
 import type {
   DesktopBehaviorConfig,
   EmbeddingConfig,
+  LocalGpuConfig,
   McpServerConfig,
+  NetworkProxyConfig,
   PermissionMode,
   Provider,
+  RerankConfig,
   UpdateConfig,
   WebDavConfig
 } from '../types'
@@ -13,11 +16,14 @@ import type {
 interface MainStoreSchema {
   providers: Provider[]
   embeddingConfig: EmbeddingConfig
+  rerankConfig: RerankConfig
+  proxyConfig: NetworkProxyConfig
   mcpServers: McpServerConfig[]
   updateConfig: UpdateConfig
   permissionMode: PermissionMode
   webdavConfig: WebDavConfig
   desktopBehavior: DesktopBehaviorConfig
+  localGpuConfig: LocalGpuConfig
 }
 
 const ENC_PREFIX = 'enc:v1:'
@@ -117,9 +123,22 @@ const DEFAULT_EMBEDDING_CONFIG: EmbeddingConfig = {
   model: 'text-embedding-3-small'
 }
 
+const DEFAULT_RERANK_CONFIG: RerankConfig = {
+  enabled: false,
+  providerId: '',
+  model: 'BAAI/bge-reranker-v2-m3'
+}
+
+const DEFAULT_PROXY_CONFIG: NetworkProxyConfig = {
+  mode: 'system',
+  url: ''
+}
+
+export const OFFICIAL_UPDATE_FEED_URL = 'https://studio.momostation.asia/releases/'
+
 const DEFAULT_UPDATE_CONFIG: UpdateConfig = {
-  feedUrl: '',
-  autoCheck: false
+  feedUrl: OFFICIAL_UPDATE_FEED_URL,
+  autoCheck: true
 }
 
 const DEFAULT_WEBDAV_CONFIG: WebDavConfig = {
@@ -131,7 +150,16 @@ const DEFAULT_WEBDAV_CONFIG: WebDavConfig = {
 
 const DEFAULT_DESKTOP_BEHAVIOR: DesktopBehaviorConfig = {
   minimizeToTray: true,
-  globalShortcut: 'Alt+Space'
+  globalShortcut: 'Alt+Space',
+  selectionEnabled: true,
+  selectionShortcut: 'Alt+Q'
+}
+
+const DEFAULT_LOCAL_GPU_CONFIG: LocalGpuConfig = {
+  ollamaFullGpu: true,
+  injectGpuContext: true,
+  fallbackEnabled: false,
+  fallbackModel: ''
 }
 
 const store = new Store<MainStoreSchema>({
@@ -139,13 +167,38 @@ const store = new Store<MainStoreSchema>({
   defaults: {
     providers: DEFAULT_PROVIDERS,
     embeddingConfig: DEFAULT_EMBEDDING_CONFIG,
+    rerankConfig: DEFAULT_RERANK_CONFIG,
+    proxyConfig: DEFAULT_PROXY_CONFIG,
     mcpServers: [],
     updateConfig: DEFAULT_UPDATE_CONFIG,
     permissionMode: 'review',
     webdavConfig: DEFAULT_WEBDAV_CONFIG,
-    desktopBehavior: DEFAULT_DESKTOP_BEHAVIOR
+    desktopBehavior: DEFAULT_DESKTOP_BEHAVIOR,
+    localGpuConfig: DEFAULT_LOCAL_GPU_CONFIG
   }
 })
+
+export function getLocalGpuConfig(): LocalGpuConfig {
+  const cfg = store.get('localGpuConfig')
+  if (!cfg || typeof cfg !== 'object') return DEFAULT_LOCAL_GPU_CONFIG
+  return {
+    ollamaFullGpu: cfg.ollamaFullGpu !== false,
+    injectGpuContext: cfg.injectGpuContext !== false,
+    fallbackEnabled: Boolean(cfg.fallbackEnabled),
+    fallbackModel: typeof cfg.fallbackModel === 'string' ? cfg.fallbackModel.trim() : ''
+  }
+}
+
+export function saveLocalGpuConfig(config: LocalGpuConfig): LocalGpuConfig {
+  const sanitized: LocalGpuConfig = {
+    ollamaFullGpu: Boolean(config.ollamaFullGpu),
+    injectGpuContext: Boolean(config.injectGpuContext),
+    fallbackEnabled: Boolean(config.fallbackEnabled),
+    fallbackModel: (config.fallbackModel || '').trim()
+  }
+  store.set('localGpuConfig', sanitized)
+  return sanitized
+}
 
 export function getDesktopBehaviorConfig(): DesktopBehaviorConfig {
   const cfg = store.get('desktopBehavior')
@@ -153,16 +206,65 @@ export function getDesktopBehaviorConfig(): DesktopBehaviorConfig {
   return {
     minimizeToTray: cfg.minimizeToTray !== false,
     globalShortcut:
-      typeof cfg.globalShortcut === 'string' ? cfg.globalShortcut.trim() : 'Alt+Space'
+      typeof cfg.globalShortcut === 'string' ? cfg.globalShortcut.trim() : 'Alt+Space',
+    selectionEnabled: cfg.selectionEnabled !== false,
+    selectionShortcut:
+      typeof cfg.selectionShortcut === 'string' ? cfg.selectionShortcut.trim() : 'Alt+Q'
   }
 }
 
 export function saveDesktopBehaviorConfig(config: DesktopBehaviorConfig): DesktopBehaviorConfig {
   const sanitized: DesktopBehaviorConfig = {
     minimizeToTray: Boolean(config.minimizeToTray),
-    globalShortcut: (config.globalShortcut || '').trim()
+    globalShortcut: (config.globalShortcut || '').trim(),
+    selectionEnabled: config.selectionEnabled !== false,
+    selectionShortcut:
+      typeof config.selectionShortcut === 'string' ? config.selectionShortcut.trim() : 'Alt+Q'
   }
   store.set('desktopBehavior', sanitized)
+  return sanitized
+}
+
+export function getProxyConfig(): NetworkProxyConfig {
+  const cfg = store.get('proxyConfig')
+  if (!cfg || typeof cfg !== 'object') return DEFAULT_PROXY_CONFIG
+  const mode =
+    cfg.mode === 'custom' || cfg.mode === 'direct' ? cfg.mode : 'system'
+  const rawUrl = typeof cfg.url === 'string' ? decryptSecret(cfg.url) : ''
+  return { mode, url: rawUrl.trim() }
+}
+
+export function saveProxyConfig(config: NetworkProxyConfig): NetworkProxyConfig {
+  const mode =
+    config.mode === 'custom' || config.mode === 'direct' ? config.mode : 'system'
+  const plainUrl = (config.url || '').trim()
+  store.set('proxyConfig', {
+    mode,
+    url: plainUrl ? encryptSecret(plainUrl) : ''
+  })
+  return { mode, url: plainUrl }
+}
+
+export function getRerankConfig(): RerankConfig {
+  const cfg = store.get('rerankConfig')
+  if (!cfg || typeof cfg !== 'object') return DEFAULT_RERANK_CONFIG
+  return {
+    enabled: Boolean(cfg.enabled),
+    providerId: typeof cfg.providerId === 'string' ? cfg.providerId : '',
+    model:
+      typeof cfg.model === 'string' && cfg.model.trim()
+        ? cfg.model.trim()
+        : 'BAAI/bge-reranker-v2-m3'
+  }
+}
+
+export function saveRerankConfig(config: RerankConfig): RerankConfig {
+  const sanitized: RerankConfig = {
+    enabled: Boolean(config.enabled),
+    providerId: (config.providerId || '').trim(),
+    model: (config.model || '').trim() || 'BAAI/bge-reranker-v2-m3'
+  }
+  store.set('rerankConfig', sanitized)
   return sanitized
 }
 
@@ -276,7 +378,9 @@ export function saveProvider(provider: Provider): Provider[] {
       ? 'ollama'
       : provider.type === 'anthropic'
         ? 'anthropic'
-        : 'openai-compatible'
+        : provider.type === 'gemini'
+          ? 'gemini'
+          : 'openai-compatible'
 
   const sanitizedForDisk: Provider = {
     id: provider.id,
@@ -396,8 +500,9 @@ export function getUpdateConfig(): UpdateConfig {
   if (!cfg || typeof cfg !== 'object') {
     return DEFAULT_UPDATE_CONFIG
   }
+  const rawFeed = typeof cfg.feedUrl === 'string' ? cfg.feedUrl.trim() : ''
   return {
-    feedUrl: typeof cfg.feedUrl === 'string' ? cfg.feedUrl.trim() : '',
+    feedUrl: rawFeed || OFFICIAL_UPDATE_FEED_URL,
     autoCheck: Boolean(cfg.autoCheck)
   }
 }

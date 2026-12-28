@@ -33,7 +33,7 @@ export const PERMISSION_MODE_META: Record<
     shortLabel: '审核模式',
     desc: '读取免打扰；写入文件、生成文档、执行命令前先由你确认',
     badgeClass:
-      'border-zinc-300/90 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-white/15 dark:bg-[#232327] dark:text-zinc-200 dark:hover:bg-white/10',
+      'border-black/[0.08] bg-white/80 text-[#3A3A40] hover:bg-white dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-[#D4D4DC] dark:hover:bg-white/[0.09]',
     icon: ShieldCheck
   },
   auto: {
@@ -41,7 +41,7 @@ export const PERMISSION_MODE_META: Record<
     shortLabel: '自动模式',
     desc: '工作区和桌面内读写、制作文档、常规命令自动执行，危险删除仍会提醒',
     badgeClass:
-      'border-blue-500/30 bg-blue-50 text-blue-700 hover:bg-blue-100/80 dark:border-blue-400/30 dark:bg-blue-500/15 dark:text-blue-300',
+      'border-black/[0.14] bg-[#111113]/[0.06] text-[#111113] hover:bg-[#111113]/[0.1] dark:border-white/[0.16] dark:bg-white/[0.1] dark:text-[#F4F4F6] dark:hover:bg-white/[0.15]',
     icon: Zap
   },
   'full-auto': {
@@ -49,20 +49,22 @@ export const PERMISSION_MODE_META: Record<
     shortLabel: '全自动',
     desc: '跨目录读写、脚本、文档生成全程自动执行；仅高危系统破坏操作拦截',
     badgeClass:
-      'border-amber-500/35 bg-amber-50 text-amber-800 hover:bg-amber-100/80 dark:border-amber-400/35 dark:bg-amber-500/15 dark:text-amber-300',
+      'border-amber-600/25 bg-amber-500/[0.09] text-amber-800 hover:bg-amber-500/[0.14] dark:border-amber-400/30 dark:bg-amber-500/15 dark:text-amber-300',
     icon: Rocket
   }
 }
 
 export function TitleBar(): React.JSX.Element {
-  const { activeView, permissionMode, setPermissionMode, setCommandPaletteOpen } = useAppStore(
-    useShallow((s) => ({
-      activeView: s.activeView,
-      permissionMode: s.permissionMode,
-      setPermissionMode: s.setPermissionMode,
-      setCommandPaletteOpen: s.setCommandPaletteOpen
-    }))
-  )
+  const { activeView, appVersion, permissionMode, setPermissionMode, setCommandPaletteOpen } =
+    useAppStore(
+      useShallow((s) => ({
+        activeView: s.activeView,
+        appVersion: s.appVersion,
+        permissionMode: s.permissionMode,
+        setPermissionMode: s.setPermissionMode,
+        setCommandPaletteOpen: s.setCommandPaletteOpen
+      }))
+    )
   const [menuOpen, setMenuOpen] = useState(false)
   const [confirmFullAutoOpen, setConfirmFullAutoOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement | null>(null)
@@ -82,34 +84,40 @@ export function TitleBar(): React.JSX.Element {
   const CurrentIcon = currentMeta.icon
 
   return (
-    <header className="titlebar-drag relative z-40 flex h-[40px] shrink-0 items-center justify-between border-b border-zinc-200/90 bg-[#F4F4F5] px-3.5 dark:border-white/[0.07] dark:bg-[#111113]">
+    <header className="titlebar-drag apple-glass-titlebar relative z-40 flex h-[42px] shrink-0 items-center justify-between px-3.5">
       {/* 左侧简洁品牌与当前位置 */}
       <div className="flex items-center gap-2">
         <img
           src={appIconUrl}
           alt="MoMo Studio"
-          className="h-5 w-5 rounded-[5px]"
+          className="h-[22px] w-[22px] rounded-[6px] shadow-sm"
         />
-        <span className="text-[13.5px] font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+        <span className="text-[13.5px] font-medium tracking-[-0.02em] text-[#111113] dark:text-[#F4F4F6]">
           MoMo Studio
         </span>
-        <span className="text-zinc-300 dark:text-zinc-700">/</span>
-        <span className="text-[13px] text-zinc-500 dark:text-zinc-400">
+        <span
+          title={`MoMo Studio v${appVersion}`}
+          className="font-mono text-[11px] text-[#8E8E96]"
+        >
+          v{appVersion}
+        </span>
+        <span className="text-black/15 dark:text-white/15">/</span>
+        <span className="text-[12.5px] text-[#636369] dark:text-[#9A9AA3]">
           {VIEW_TITLES[activeView]}
         </span>
       </div>
 
-      {/* 中间搜索入口 */}
+      {/* 中间 Spotlight 风格毛玻璃搜索入口 */}
       <button
         type="button"
         onClick={() => setCommandPaletteOpen(true)}
-        className="titlebar-no-drag hidden w-72 items-center justify-between rounded-lg border border-zinc-200/90 bg-white/90 px-3 py-1 text-[13px] text-zinc-400 transition hover:border-zinc-300 hover:text-zinc-600 dark:border-white/[0.08] dark:bg-[#1C1C1F] dark:text-zinc-400 dark:hover:border-white/15 sm:flex"
+        className="titlebar-no-drag hidden w-72 items-center justify-between rounded-full border border-black/[0.08] bg-white/65 px-3.5 py-1 text-[12.5px] text-zinc-500 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] transition hover:bg-white/90 hover:text-zinc-700 dark:border-white/[0.1] dark:bg-white/[0.07] dark:text-zinc-400 dark:shadow-none dark:hover:bg-white/[0.12] sm:flex"
       >
         <span className="flex items-center gap-2">
           <Search className="h-3.5 w-3.5" />
           <span>搜索对话或功能...</span>
         </span>
-        <kbd className="rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono text-[11px] text-zinc-400 dark:border-white/10 dark:bg-zinc-800">
+        <kbd className="rounded-md border border-black/[0.08] bg-white/75 px-1.5 py-0.5 font-mono text-[10.5px] text-zinc-500 dark:border-white/10 dark:bg-white/[0.08] dark:text-zinc-400">
           Ctrl K
         </kbd>
       </button>
@@ -119,7 +127,7 @@ export function TitleBar(): React.JSX.Element {
         <button
           type="button"
           onClick={() => setMenuOpen((v) => !v)}
-          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12.5px] font-medium transition ${currentMeta.badgeClass}`}
+          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12.5px] font-medium transition ${currentMeta.badgeClass}`}
           title="切换执行权限模式"
         >
           <CurrentIcon className="h-3.5 w-3.5" />
@@ -128,8 +136,8 @@ export function TitleBar(): React.JSX.Element {
         </button>
 
         {menuOpen && (
-          <div className="absolute right-0 top-full mt-1.5 w-80 overflow-hidden rounded-xl border border-zinc-200 bg-white p-1.5 shadow-xl dark:border-white/10 dark:bg-[#1C1C1F]">
-            <div className="px-2.5 py-1.5 text-[12px] font-medium text-zinc-400">
+          <div className="apple-glass-popover absolute right-0 top-full mt-2 w-80 overflow-hidden rounded-2xl p-1.5">
+            <div className="px-2.5 py-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-zinc-400">
               执行权限模式
             </div>
             {(['review', 'auto', 'full-auto'] as PermissionMode[]).map((mode) => {
@@ -148,19 +156,27 @@ export function TitleBar(): React.JSX.Element {
                     }
                     void setPermissionMode(mode)
                   }}
-                  className={`flex w-full items-start gap-2.5 rounded-lg p-2.5 text-left transition ${
+                  className={`flex w-full items-start gap-2.5 rounded-xl p-2.5 text-left transition ${
                     active
-                      ? 'bg-zinc-100 dark:bg-white/[0.08]'
-                      : 'hover:bg-zinc-50 dark:hover:bg-white/[0.04]'
+                      ? 'bg-black/[0.055] dark:bg-white/[0.09]'
+                      : 'hover:bg-black/[0.035] dark:hover:bg-white/[0.05]'
                   }`}
                 >
-                  <Icon className="mt-0.5 h-4 w-4 shrink-0 text-zinc-600 dark:text-zinc-300" />
+                  <Icon
+                    className={`mt-0.5 h-4 w-4 shrink-0 ${
+                      active
+                        ? 'text-[#111113] dark:text-[#F4F4F6]'
+                        : 'text-[#8E8E96]'
+                    }`}
+                  />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[13.5px] font-medium text-zinc-900 dark:text-zinc-100">
+                      <span className="text-[13.5px] font-medium text-[#111113] dark:text-[#F4F4F6]">
                         {meta.label}
                       </span>
-                      {active && <Check className="h-4 w-4 text-zinc-900 dark:text-zinc-100" />}
+                      {active && (
+                        <Check className="h-4 w-4 text-[#111113] dark:text-[#F4F4F6]" />
+                      )}
                     </div>
                     <p className="mt-0.5 text-[12.5px] leading-relaxed text-zinc-500 dark:text-zinc-400">
                       {meta.desc}

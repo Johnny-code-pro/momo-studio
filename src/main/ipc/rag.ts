@@ -3,13 +3,16 @@ import type {
   EmbeddingConfig,
   ParseAndEmbedResult,
   RagRetrieveInput,
-  RagRetrieveResult
+  RagRetrieveResult,
+  RerankConfig
 } from '../../types'
-import { parseAndEmbedDocument, retrieveFromChunks } from '../rag'
+import { parseAndEmbedDocument, parseAndEmbedWebUrl, retrieveFromChunks } from '../rag'
 import {
   getEmbeddingConfig,
   getProviderById,
-  saveEmbeddingConfig
+  getRerankConfig,
+  saveEmbeddingConfig,
+  saveRerankConfig
 } from '../store'
 
 export function registerRagIpcHandlers(): void {
@@ -23,6 +26,14 @@ export function registerRagIpcHandlers(): void {
       return saveEmbeddingConfig(config)
     }
   )
+
+  ipcMain.handle('rag:getRerankConfig', (): RerankConfig => {
+    return getRerankConfig()
+  })
+
+  ipcMain.handle('rag:saveRerankConfig', (_event, config: RerankConfig): RerankConfig => {
+    return saveRerankConfig(config)
+  })
 
   ipcMain.handle('rag:selectFiles', async (): Promise<string[]> => {
     const result = await dialog.showOpenDialog({
@@ -54,19 +65,41 @@ export function registerRagIpcHandlers(): void {
   )
 
   ipcMain.handle(
+    'rag:parseAndEmbedUrl',
+    async (_event, url: string): Promise<ParseAndEmbedResult> => {
+      const embeddingConfig = getEmbeddingConfig()
+      const provider = embeddingConfig.providerId
+        ? getProviderById(embeddingConfig.providerId)
+        : undefined
+      return await parseAndEmbedWebUrl({
+        url,
+        embeddingConfig,
+        provider
+      })
+    }
+  )
+
+  ipcMain.handle(
     'rag:retrieve',
     async (_event, input: RagRetrieveInput): Promise<RagRetrieveResult> => {
       const embeddingConfig = getEmbeddingConfig()
       const provider = embeddingConfig.providerId
         ? getProviderById(embeddingConfig.providerId)
         : undefined
+      const rerankConfig = getRerankConfig()
+      const rerankProvider =
+        rerankConfig.enabled && rerankConfig.providerId
+          ? getProviderById(rerankConfig.providerId)
+          : undefined
       return await retrieveFromChunks({
         query: input.query,
         chunks: input.chunks,
         topK: input.topK,
         maxContextChars: input.maxContextChars,
         embeddingConfig,
-        provider
+        provider,
+        rerankConfig,
+        rerankProvider
       })
     }
   )

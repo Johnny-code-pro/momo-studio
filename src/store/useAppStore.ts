@@ -10,15 +10,19 @@ import type {
   KnowledgeBase,
   KnowledgeChunk,
   KnowledgeFile,
+  LocalGpuConfig,
   McpServerConfig,
   Message,
   MessageVersion,
+  NetworkProxyConfig,
   PermissionMode,
   Provider,
   RagSource,
+  RerankConfig,
   Skill,
   SystemPaths,
   ThemeMode,
+  TokenUsage,
   ToolApprovalDecision,
   ToolApprovalRequest,
   ToolCallRecord,
@@ -32,6 +36,7 @@ import type {
 import type { MarketAssistantTemplate } from '../utils/assistantMarket'
 import { buildContextMessages, DEFAULT_TOPIC_TITLE, deriveTopicTitle } from '../utils/context'
 import { isEmbeddingOrRerankModel } from '../utils/providerPresets'
+import { normalizeReasoningEffort } from '../utils/reasoning'
 import { buildSkillsContextBlock, extractSlashSkill } from '../utils/skills'
 
 const LAST_STATE_STORAGE_KEY = 'ai_studio_last_selection_v1'
@@ -131,6 +136,15 @@ function sortTopics(topics: Topic[]): Topic[] {
   })
 }
 
+async function loadTopicCountsByAssistant(): Promise<Record<string, number>> {
+  const allTopics = await db.topics.toArray()
+  const counts: Record<string, number> = {}
+  for (const t of allTopics) {
+    counts[t.assistantId] = (counts[t.assistantId] ?? 0) + 1
+  }
+  return counts
+}
+
 function isProviderReady(provider: Provider | undefined): boolean {
   if (!provider) return false
   if (provider.type === 'ollama') return provider.baseURL.trim().length > 0
@@ -163,6 +177,8 @@ function toMessageVersion(msg: Message): MessageVersion {
     ...(msg.toolEvents && msg.toolEvents.length > 0 ? { toolEvents: msg.toolEvents } : {}),
     ...(msg.ragSources && msg.ragSources.length > 0 ? { ragSources: msg.ragSources } : {}),
     ...(msg.webSources && msg.webSources.length > 0 ? { webSources: msg.webSources } : {}),
+    ...(msg.usage ? { usage: msg.usage } : {}),
+    ...(msg.reasoningApplied ? { reasoningApplied: msg.reasoningApplied } : {}),
     createdAt: msg.createdAt
   }
 }
@@ -226,6 +242,8 @@ interface StreamRuntime {
   toolEvents: ToolCallRecord[]
   ragSources?: RagSource[]
   webSources?: WebSearchSource[]
+  usage?: TokenUsage
+  reasoningApplied?: string
   /** 重新生成或续写时的历史版本列表 */
   baseVersions?: MessageVersion[]
   /** 若为续写模式，更新指定版本索引而非追加新版本 */
@@ -249,6 +267,9 @@ export interface AppState {
   isSidebarCollapsed: boolean
   providers: Provider[]
   embeddingConfig: EmbeddingConfig
+  rerankConfig: RerankConfig
+  proxyConfig: NetworkProxyConfig
+  localGpuConfig: LocalGpuConfig
   mcpServers: McpServerConfig[]
   skills: Skill[]
   updateConfig: UpdateConfig
@@ -256,6 +277,7 @@ export interface AppState {
   webdavConfig: WebDavConfig
   assistants: Assistant[]
   topics: Topic[]
+  topicCountsByAssistant: Record<string, number>
   messages: Message[]
   knowledgeBases: KnowledgeBase[]
   kbFiles: KnowledgeFile[]
@@ -281,6 +303,9 @@ export interface AppState {
   saveProvider: (provider: Provider) => Promise<void>
   deleteProvider: (id: string) => Promise<void>
   saveEmbeddingConfig: (config: EmbeddingConfig) => Promise<void>
+  saveRerankConfig: (config: RerankConfig) => Promise<void>
+  saveProxyConfig: (config: NetworkProxyConfig) => Promise<void>
+  saveLocalGpuConfig: (config: LocalGpuConfig) => Promise<void>
 
   saveMcpServer: (server: McpServerConfig) => Promise<void>
   deleteMcpServer: (id: string) => Promise<void>
@@ -323,6 +348,7 @@ export interface AppState {
   createKnowledgeBase: (name: string, description?: string) => Promise<KnowledgeBase>
   deleteKnowledgeBase: (kbId: string) => Promise<void>
   importFilesToKB: (kbId: string, filePaths: string[]) => Promise<string[]>
+  importUrlToKB: (kbId: string, url: string) => Promise<string[]>
   deleteFileFromKB: (fileId: string) => Promise<void>
 
   addTranslateHistory: (item: Omit<TranslateHistoryItem, 'id' | 'createdAt'>) => Promise<void>
@@ -342,7 +368,7 @@ export interface AppState {
 
 export const useAppStore = create<AppState>((set, get) => ({
   initialized: false,
-  appVersion: '0.4.0',
+  appVersion: '0.6.0',
   theme: readTheme(),
   fontScale: readFontScale(),
   permissionMode: 'review',
@@ -359,13 +385,22 @@ export const useAppStore = create<AppState>((set, get) => ({
   isSidebarCollapsed: false,
   providers: [],
   embeddingConfig: { providerId: '', model: 'text-embedding-3-small' },
+  rerankConfig: { enabled: false, providerId: '', model: 'BAAI/bge-reranker-v2-m3' },
+  proxyConfig: { mode: 'system', url: '' },
+  localGpuConfig: {
+    ollamaFullGpu: true,
+    injectGpuContext: true,
+    fallbackEnabled: false,
+    fallbackModel: ''
+  },
   mcpServers: [],
   skills: [],
-  updateConfig: { feedUrl: '', autoCheck: false },
+  updateConfig: { feedUrl: 'https://studio.momostation.asia/releases/', autoCheck: false },
   updateStatus: { state: 'idle' },
   webdavConfig: { url: '', username: '', password: '', remotePath: '/MoMoStudio/backup.json' },
   assistants: [],
   topics: [],
+  topicCountsByAssistant: {},
   messages: [],
   knowledgeBases: [],
   kbFiles: [],
@@ -388,6 +423,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     const [
       providers,
       embeddingConfig,
+      rerankConfig,
+      proxyConfig,
+      localGpuConfig,
       mcpServers,
       updateConfig,
       appVersion,
@@ -402,6 +440,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     ] = await Promise.all([
       window.api.listProviders(),
       window.api.getEmbeddingConfig(),
+      window.api.getRerankConfig(),
+      window.api.getProxyConfig(),
+      window.api.getLocalGpuConfig(),
       window.api.listMcpServers(),
       window.api.getUpdateConfig(),
       window.api.getAppVersion(),
@@ -513,10 +554,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
 
     const selectedTopic = topics.find((t) => t.id === last.topicId) ?? topics[0]
-    const messages = await db.messages
-      .where('topicId')
-      .equals(selectedTopic.id)
-      .sortBy('createdAt')
+    const [messages, topicCountsByAssistant] = await Promise.all([
+      db.messages.where('topicId').equals(selectedTopic.id).sortBy('createdAt'),
+      loadTopicCountsByAssistant()
+    ])
 
     saveLastSelection({
       assistantId: selectedAssistant.id,
@@ -532,6 +573,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       webdavConfig,
       providers,
       embeddingConfig,
+      rerankConfig,
+      proxyConfig,
+      localGpuConfig,
       mcpServers,
       updateConfig,
       assistants,
@@ -540,6 +584,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       skills,
       translateHistory,
       topics,
+      topicCountsByAssistant,
       messages,
       currentAssistantId: selectedAssistant.id,
       currentTopicId: selectedTopic.id
@@ -598,6 +643,21 @@ export const useAppStore = create<AppState>((set, get) => ({
   saveEmbeddingConfig: async (config) => {
     const saved = await window.api.saveEmbeddingConfig(config)
     set({ embeddingConfig: saved })
+  },
+
+  saveRerankConfig: async (config) => {
+    const saved = await window.api.saveRerankConfig(config)
+    set({ rerankConfig: saved })
+  },
+
+  saveProxyConfig: async (config) => {
+    const saved = await window.api.saveProxyConfig(config)
+    set({ proxyConfig: saved })
+  },
+
+  saveLocalGpuConfig: async (config) => {
+    const saved = await window.api.saveLocalGpuConfig(config)
+    set({ localGpuConfig: saved })
   },
 
   saveMcpServer: async (server) => {
@@ -708,14 +768,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   buildBackupJson: async () => {
-    const [assistants, topics, messages, knowledgeBases, kbFiles, skills] = await Promise.all([
-      db.assistants.toArray(),
-      db.topics.toArray(),
-      db.messages.toArray(),
-      db.knowledgeBases.toArray(),
-      db.kbFiles.toArray(),
-      db.skills.toArray()
-    ])
+    const [assistants, topics, messages, knowledgeBases, kbFiles, skills, translateHistory] =
+      await Promise.all([
+        db.assistants.toArray(),
+        db.topics.toArray(),
+        db.messages.toArray(),
+        db.knowledgeBases.toArray(),
+        db.kbFiles.toArray(),
+        db.skills.toArray(),
+        db.translateHistory.toArray()
+      ])
     const payload = {
       schema: 'momo-studio-backup-v1',
       exportedAt: Date.now(),
@@ -726,7 +788,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         messages,
         knowledgeBases,
         kbFiles,
-        skills
+        skills,
+        translateHistory
       }
     }
     return JSON.stringify(payload, null, 2)
@@ -737,34 +800,79 @@ export const useAppStore = create<AppState>((set, get) => ({
       const parsed = JSON.parse(rawJson) as {
         schema?: string
         data?: {
-          assistants?: Assistant[]
-          topics?: Topic[]
-          messages?: Message[]
-          knowledgeBases?: KnowledgeBase[]
-          kbFiles?: KnowledgeFile[]
-          skills?: Skill[]
+          assistants?: unknown[]
+          topics?: unknown[]
+          messages?: unknown[]
+          knowledgeBases?: unknown[]
+          kbFiles?: unknown[]
+          skills?: unknown[]
+          translateHistory?: unknown[]
         }
       }
       if (!parsed || !parsed.data || !Array.isArray(parsed.data.assistants)) {
         return { ok: false, message: '无效的 MoMo Studio 备份文件格式。' }
       }
+      const isObjWithId = (x: unknown): x is { id: string } =>
+        Boolean(x && typeof x === 'object' && typeof (x as { id?: unknown }).id === 'string' && (x as { id: string }).id.trim())
+
+      const validAssistants = parsed.data.assistants.filter(
+        (x): x is Assistant => isObjWithId(x) && typeof (x as Assistant).name === 'string'
+      )
+      const validTopics = (parsed.data.topics ?? []).filter(
+        (x): x is Topic =>
+          isObjWithId(x) &&
+          typeof (x as Topic).assistantId === 'string' &&
+          typeof (x as Topic).title === 'string'
+      )
+      const validMessages = (parsed.data.messages ?? []).filter(
+        (x): x is Message =>
+          isObjWithId(x) &&
+          typeof (x as Message).topicId === 'string' &&
+          typeof (x as Message).content === 'string'
+      )
+      const validKbs = (parsed.data.knowledgeBases ?? []).filter(
+        (x): x is KnowledgeBase => isObjWithId(x) && typeof (x as KnowledgeBase).name === 'string'
+      )
+      const validKbFiles = (parsed.data.kbFiles ?? []).filter(
+        (x): x is KnowledgeFile => isObjWithId(x) && typeof (x as KnowledgeFile).kbId === 'string'
+      )
+      const validSkills = (parsed.data.skills ?? []).filter(
+        (x): x is Skill => isObjWithId(x) && typeof (x as Skill).name === 'string'
+      )
+      const validTranslate = (parsed.data.translateHistory ?? []).filter(
+        (x): x is TranslateHistoryItem =>
+          isObjWithId(x) && typeof (x as TranslateHistoryItem).sourceText === 'string'
+      )
+
+      if (validAssistants.length === 0) {
+        return { ok: false, message: '备份文件中未包含有效的助手记录，已中止恢复。' }
+      }
+
       await db.transaction(
         'rw',
-        [db.assistants, db.topics, db.messages, db.knowledgeBases, db.kbFiles, db.skills],
+        [
+          db.assistants,
+          db.topics,
+          db.messages,
+          db.knowledgeBases,
+          db.kbFiles,
+          db.skills,
+          db.translateHistory
+        ],
         async () => {
-          if (parsed.data!.assistants?.length) await db.assistants.bulkPut(parsed.data!.assistants)
-          if (parsed.data!.topics?.length) await db.topics.bulkPut(parsed.data!.topics)
-          if (parsed.data!.messages?.length) await db.messages.bulkPut(parsed.data!.messages)
-          if (parsed.data!.knowledgeBases?.length)
-            await db.knowledgeBases.bulkPut(parsed.data!.knowledgeBases)
-          if (parsed.data!.kbFiles?.length) await db.kbFiles.bulkPut(parsed.data!.kbFiles)
-          if (parsed.data!.skills?.length) await db.skills.bulkPut(parsed.data!.skills)
+          if (validAssistants.length) await db.assistants.bulkPut(validAssistants)
+          if (validTopics.length) await db.topics.bulkPut(validTopics)
+          if (validMessages.length) await db.messages.bulkPut(validMessages)
+          if (validKbs.length) await db.knowledgeBases.bulkPut(validKbs)
+          if (validKbFiles.length) await db.kbFiles.bulkPut(validKbFiles)
+          if (validSkills.length) await db.skills.bulkPut(validSkills)
+          if (validTranslate.length) await db.translateHistory.bulkPut(validTranslate)
         }
       )
       await get().bootstrap()
       return {
         ok: true,
-        message: `已无损合并恢复 ${parsed.data.assistants.length} 个助手、${parsed.data.topics?.length ?? 0} 个话题与 ${parsed.data.messages?.length ?? 0} 条消息。`
+        message: `已无损合并恢复 ${validAssistants.length} 个助手、${validTopics.length} 个话题与 ${validMessages.length} 条消息。`
       }
     } catch (err) {
       return {
@@ -798,6 +906,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         1,
         Math.min(100, Math.floor(Number.isFinite(input.contextCount) ? input.contextCount : 40))
       ),
+      reasoningEffort: normalizeReasoningEffort(input.reasoningEffort),
       toolsEnabled: Boolean(input.toolsEnabled),
       workspacePaths: mergedWs,
       workspacePath: mergedWs[0] ?? '',
@@ -831,6 +940,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       assistants,
       currentAssistantId: assistant.id,
       topics: [initialTopic],
+      topicCountsByAssistant: { ...get().topicCountsByAssistant, [assistant.id]: 1 },
       currentTopicId: initialTopic.id,
       messages: [],
       activeView: 'chat'
@@ -888,6 +998,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           Math.floor(Number.isFinite(assistant.contextCount) ? assistant.contextCount : 40)
         )
       ),
+      reasoningEffort: normalizeReasoningEffort(assistant.reasoningEffort),
       toolsEnabled: Boolean(assistant.toolsEnabled),
       workspacePaths: mergedWs,
       workspacePath: mergedWs[0] ?? '',
@@ -930,11 +1041,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     })
 
     const remaining = state.assistants.filter((a) => a.id !== id)
+    const nextCounts = { ...state.topicCountsByAssistant }
+    delete nextCounts[id]
     if (state.currentAssistantId === id) {
-      set({ assistants: remaining })
+      set({ assistants: remaining, topicCountsByAssistant: nextCounts })
       await get().selectAssistant(remaining[0].id)
     } else {
-      set({ assistants: remaining })
+      set({ assistants: remaining, topicCountsByAssistant: nextCounts })
     }
   },
 
@@ -965,6 +1078,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       currentAssistantId: assistantId,
       topics,
+      topicCountsByAssistant: { ...get().topicCountsByAssistant, [assistantId]: topics.length },
       currentTopicId: firstTopic.id,
       messages,
       activeView: 'chat'
@@ -993,6 +1107,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 
     set({
       topics,
+      topicCountsByAssistant: {
+        ...get().topicCountsByAssistant,
+        [targetAssistantId]: topics.length
+      },
       currentTopicId: topic.id,
       messages: [],
       activeView: 'chat'
@@ -1052,12 +1170,20 @@ export const useAppStore = create<AppState>((set, get) => ({
       })
       set({
         topics: [replacement],
+        topicCountsByAssistant: {
+          ...get().topicCountsByAssistant,
+          [state.currentAssistantId]: 1
+        },
         currentTopicId: replacement.id,
         messages: []
       })
       return { topic: targetTopic, messages: deletedMessages }
     }
 
+    const updatedCounts = {
+      ...get().topicCountsByAssistant,
+      [targetTopic.assistantId]: remaining.length
+    }
     if (state.currentTopicId === topicId && remaining.length > 0) {
       const nextTopic = remaining[0]
       const messages = await db.messages
@@ -1070,11 +1196,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       })
       set({
         topics: remaining,
+        topicCountsByAssistant: updatedCounts,
         currentTopicId: nextTopic.id,
         messages
       })
     } else {
-      set({ topics: remaining })
+      set({ topics: remaining, topicCountsByAssistant: updatedCounts })
     }
     return { topic: targetTopic, messages: deletedMessages }
   },
@@ -1095,6 +1222,10 @@ export const useAppStore = create<AppState>((set, get) => ({
       saveLastSelection({ assistantId: topic.assistantId, topicId: topic.id })
       set({
         topics: nextTopics,
+        topicCountsByAssistant: {
+          ...state.topicCountsByAssistant,
+          [topic.assistantId]: nextTopics.length
+        },
         currentTopicId: topic.id,
         messages: [...messages].sort((a, b) => a.createdAt - b.createdAt)
       })
@@ -1352,6 +1483,82 @@ export const useAppStore = create<AppState>((set, get) => ({
     return warnings
   },
 
+  importUrlToKB: async (kbId, rawUrl) => {
+    const url = rawUrl.trim()
+    if (!url) return ['请输入有效的网页链接（http:// 或 https://）']
+
+    const warnings: string[] = []
+    const fileId = createId('kbu')
+    const placeholder: KnowledgeFile = {
+      id: fileId,
+      kbId,
+      fileName: url,
+      filePath: url,
+      chunkCount: 0,
+      status: 'parsing',
+      createdAt: Date.now()
+    }
+    await db.kbFiles.put(placeholder)
+    set({ kbFiles: [placeholder, ...get().kbFiles] })
+
+    const parsed = await window.api.parseAndEmbedUrl(url)
+    if (!parsed.ok) {
+      const failed: KnowledgeFile = {
+        ...placeholder,
+        status: 'error',
+        errorText: parsed.error || '网页抓取解析失败'
+      }
+      await db.kbFiles.put(failed)
+      set({
+        kbFiles: get().kbFiles.map((f) => (f.id === fileId ? failed : f))
+      })
+      warnings.push(failed.errorText || '网页导入失败')
+      return warnings
+    }
+
+    if (parsed.warning) {
+      warnings.push(`${parsed.fileName}：${parsed.warning}`)
+    }
+
+    const chunkRecords: KnowledgeChunk[] = parsed.chunks.map((c) => ({
+      id: `${fileId}_c_${c.chunkIndex}`,
+      kbId,
+      sourceFile: parsed.fileName,
+      chunkIndex: c.chunkIndex,
+      text: c.text,
+      ...(c.vector ? { vector: c.vector } : {})
+    }))
+
+    await db.transaction('rw', db.chunks, db.kbFiles, db.knowledgeBases, async () => {
+      const oldFiles = await db.kbFiles
+        .where('kbId')
+        .equals(kbId)
+        .filter((f) => f.id !== fileId && f.fileName === parsed.fileName)
+        .toArray()
+      for (const old of oldFiles) {
+        await db.kbFiles.delete(old.id)
+      }
+      await db.chunks.where('[kbId+sourceFile]').equals([kbId, parsed.fileName]).delete()
+      await db.chunks.bulkPut(chunkRecords)
+
+      const doneFile: KnowledgeFile = {
+        ...placeholder,
+        fileName: parsed.fileName,
+        chunkCount: chunkRecords.length,
+        status: parsed.mode === 'vector' ? 'ready' : 'keyword-only',
+        embeddingModel: parsed.embeddingModel,
+        errorText: parsed.warning
+      }
+      await db.kbFiles.put(doneFile)
+      await db.knowledgeBases.update(kbId, { updatedAt: Date.now() })
+    })
+
+    const refreshedFiles = await db.kbFiles.orderBy('createdAt').reverse().toArray()
+    const refreshedKbs = await db.knowledgeBases.orderBy('createdAt').reverse().toArray()
+    set({ kbFiles: refreshedFiles, knowledgeBases: refreshedKbs })
+    return warnings
+  },
+
   deleteFileFromKB: async (fileId) => {
     const file = get().kbFiles.find((f) => f.id === fileId)
     if (!file) return
@@ -1489,6 +1696,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       ...(runtime.webSources && runtime.webSources.length > 0
         ? { webSources: runtime.webSources }
         : {}),
+      ...(runtime.usage ? { usage: runtime.usage } : {}),
+      ...(runtime.reasoningApplied ? { reasoningApplied: runtime.reasoningApplied } : {}),
       createdAt: Date.now()
     }
 
@@ -1522,6 +1731,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       ...(runtime.webSources && runtime.webSources.length > 0
         ? { webSources: runtime.webSources }
         : {}),
+      ...(runtime.usage ? { usage: runtime.usage } : {}),
+      ...(runtime.reasoningApplied ? { reasoningApplied: runtime.reasoningApplied } : {}),
       ...versionPatch
     }
 
@@ -1646,6 +1857,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       toolEvents: ver.toolEvents,
       ragSources: ver.ragSources,
       webSources: ver.webSources,
+      usage: ver.usage,
+      reasoningApplied: ver.reasoningApplied,
       activeVersionIndex: versionIndex
     }
     await db.messages.update(messageId, patch)
@@ -1848,6 +2061,9 @@ async function startAssistantStream(args: {
                     content: runtime.content,
                     reasoning: snapshotReasoning,
                     toolEvents: snapshotTools,
+                    ...(runtime.reasoningApplied
+                      ? { reasoningApplied: runtime.reasoningApplied }
+                      : {}),
                     ...(snapshotWeb ? { webSources: snapshotWeb } : {})
                   }
                 : m
@@ -1900,6 +2116,8 @@ async function startAssistantStream(args: {
       ...(runtime.webSources && runtime.webSources.length > 0
         ? { webSources: runtime.webSources }
         : {}),
+      ...(runtime.usage ? { usage: runtime.usage } : {}),
+      ...(runtime.reasoningApplied ? { reasoningApplied: runtime.reasoningApplied } : {}),
       createdAt: Date.now()
     }
 
@@ -1933,6 +2151,8 @@ async function startAssistantStream(args: {
       ...(runtime.webSources && runtime.webSources.length > 0
         ? { webSources: runtime.webSources }
         : {}),
+      ...(runtime.usage ? { usage: runtime.usage } : {}),
+      ...(runtime.reasoningApplied ? { reasoningApplied: runtime.reasoningApplied } : {}),
       ...(errorText ? { errorText } : {}),
       ...versionPatch
     }
@@ -2009,10 +2229,31 @@ async function startAssistantStream(args: {
 
     if (event.type === 'tool-result') {
       runtime.toolEvents = runtime.toolEvents.map((te) =>
-        te.id === event.id ? { ...te, status: event.status, result: event.result } : te
+        te.id === event.id
+          ? {
+              ...te,
+              status: event.status,
+              result: event.result,
+              ...(event.diffPreview ? { diffPreview: event.diffPreview } : {})
+            }
+          : te
       )
       flushViewImmediate()
       void db.messages.update(runtime.messageId, { toolEvents: [...runtime.toolEvents] })
+      return
+    }
+
+    if (event.type === 'usage') {
+      runtime.usage = event.usage
+      return
+    }
+
+    if (event.type === 'meta') {
+      if (event.reasoningApplied) {
+        runtime.reasoningApplied = event.reasoningApplied
+        flushViewImmediate()
+        void db.messages.update(runtime.messageId, { reasoningApplied: event.reasoningApplied })
+      }
       return
     }
 
@@ -2053,6 +2294,7 @@ async function startAssistantStream(args: {
       messages: contextMessages,
       temperature: assistant.temperature,
       topP: assistant.topP,
+      reasoningEffort: normalizeReasoningEffort(assistant.reasoningEffort),
       toolsEnabled: Boolean(assistant.toolsEnabled),
       workspacePath: normalizedWorkspaces[0] ?? '',
       workspacePaths: normalizedWorkspaces,

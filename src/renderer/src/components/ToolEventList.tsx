@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import type { ToolCallRecord } from '../../../types'
 import { formatFriendlyError } from '../../../utils/errorMessages'
+import { CodeDiffView } from './CodeDiffView'
 
 const TOOL_LABELS: Record<string, string> = {
   create_ppt: '生成 PPT 演示文稿',
@@ -126,11 +127,11 @@ function ToolEventItem({ record }: { record: ToolCallRecord }): React.JSX.Elemen
 
   return (
     <div>
-      <div className="overflow-hidden rounded-xl border border-slate-200/90 bg-white/90 text-xs transition dark:border-white/[0.08] dark:bg-[#121829]">
+      <div className="overflow-hidden rounded-2xl border border-black/[0.07] bg-white/70 text-xs transition dark:border-white/[0.09] dark:bg-white/[0.04]">
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition hover:bg-slate-50 dark:hover:bg-white/[0.04]"
+          className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
         >
           <div className="flex min-w-0 items-center gap-2">
             <ChevronRight
@@ -172,12 +173,20 @@ function ToolEventItem({ record }: { record: ToolCallRecord }): React.JSX.Elemen
         </button>
 
         {expanded && (
-          <div className="border-t border-slate-100 bg-slate-50/70 px-3 py-2.5 space-y-2 select-text dark:border-white/[0.06] dark:bg-[#0D1220]">
+          <div className="border-t border-black/[0.06] bg-white/45 px-3 py-2.5 space-y-2 select-text dark:border-white/[0.06] dark:bg-black/25">
+            {record.diffPreview && (
+              <div>
+                <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                  代码变更 Diff（+{record.diffPreview.addedCount} / -{record.diffPreview.removedCount}）
+                </div>
+                <CodeDiffView diff={record.diffPreview} />
+              </div>
+            )}
             <div>
               <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                 调用参数
               </div>
-              <pre className="max-h-36 overflow-auto rounded-lg bg-[#0D1117] p-2.5 font-mono text-[11px] text-slate-200">
+              <pre className="max-h-36 overflow-auto rounded-lg bg-[#16171D] p-2.5 font-mono text-[11px] text-slate-200">
                 {formatArgsPretty(record.arguments)}
               </pre>
             </div>

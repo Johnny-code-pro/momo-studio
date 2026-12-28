@@ -5,9 +5,20 @@ import { pathToFileURL } from 'node:url'
 import { initRuntimeEnvironmentProbe } from './envContext'
 import { registerAllIpcHandlers } from './ipc'
 import { abortAllActiveStreams } from './ipc/chat'
-import { bindTrayController } from './ipc/extras'
+import { bindSelectionAssistant, bindTrayController } from './ipc/extras'
 import { disconnectAllMcpServers } from './mcp'
-import { getDesktopBehaviorConfig, getPermissionMode, setPermissionMode, watchPermissionModeFile } from './store'
+import { applyElectronProxyConfig } from './proxy'
+import {
+  createSelectionAssistantController,
+  type SelectionAssistantController
+} from './selectionAssistant'
+import {
+  getDesktopBehaviorConfig,
+  getPermissionMode,
+  getProxyConfig,
+  setPermissionMode,
+  watchPermissionModeFile
+} from './store'
 import { setupTrayAndShortcut, type TrayController } from './tray'
 import { initAutoUpdater } from './updater'
 
@@ -72,6 +83,8 @@ if (!gotSingleInstanceLock) {
 
 let mainWindow: BrowserWindow | null = null
 let trayController: TrayController | null = null
+let selectionController: SelectionAssistantController | null = null
+let pendingSelectionPrompt: string | null = null
 let isQuitting = false
 
 function showOrCreateMainWindow(): void {
@@ -124,6 +137,14 @@ function createMainWindow(): void {
 
   mainWindow.on('ready-to-show', () => {
     mainWindow?.show()
+  })
+
+  mainWindow.webContents.on('did-finish-load', () => {
+    if (pendingSelectionPrompt && mainWindow && !mainWindow.isDestroyed()) {
+      const queued = pendingSelectionPrompt
+      pendingSelectionPrompt = null
+      mainWindow.webContents.send('selection:injectPrompt', queued)
+    }
   })
 
   mainWindow.on('close', (e) => {
@@ -238,17 +259,33 @@ if (gotSingleInstanceLock) {
   let stopPermissionWatch: (() => void) | null = null
 
   app.whenReady().then(() => {
+    void applyElectronProxyConfig(getProxyConfig())
     registerAllIpcHandlers()
     createMainWindow()
 
-    // 将非首屏必需的环境探测、系统托盘和自动更新初始化延后到窗口创建之后，加速冷启动首屏渲染
+    // 将非首屏必需的环境探测、系统托盘、划词助手和自动更新初始化延后到窗口创建之后，加速冷启动首屏渲染
     setImmediate(() => {
       initRuntimeEnvironmentProbe()
+
+      selectionController = createSelectionAssistantController()
+      bindSelectionAssistant(selectionController, (prompt: string) => {
+        showOrCreateMainWindow()
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          if (mainWindow.webContents.isLoading()) {
+            pendingSelectionPrompt = prompt
+          } else {
+            mainWindow.webContents.send('selection:injectPrompt', prompt)
+          }
+        }
+      })
 
       const behavior = getDesktopBehaviorConfig()
       trayController = setupTrayAndShortcut({
         getWindow: () => mainWindow,
         onShowOrCreate: showOrCreateMainWindow,
+        onTriggerSelection: () => {
+          void selectionController?.triggerCaptureAndOpen()
+        },
         onQuit: () => {
           isQuitting = true
           app.quit()
@@ -283,7 +320,9 @@ if (gotSingleInstanceLock) {
           }
           applyMode()
         },
-        initialShortcut: behavior.globalShortcut
+        initialShortcut: behavior.globalShortcut,
+        initialSelectionEnabled: behavior.selectionEnabled !== false,
+        initialSelectionShortcut: behavior.selectionShortcut ?? 'Alt+Q'
       })
       bindTrayController(trayController)
 
@@ -309,6 +348,9 @@ if (gotSingleInstanceLock) {
     isQuitting = true
     stopPermissionWatch?.()
     stopPermissionWatch = null
+    selectionController?.destroy()
+    selectionController = null
+    bindSelectionAssistant(null, null)
     trayController?.destroy()
     bindTrayController(null)
     abortAllActiveStreams()

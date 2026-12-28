@@ -16,7 +16,7 @@ export function isImageGenerationModel(modelId: string): boolean {
 
 /** 根据服务商配置解析其真正可用的出图模型列表（未配置可用出图能力时返回空数组） */
 export function getProviderImageModels(provider: Provider): string[] {
-  if (provider.type === 'anthropic') return []
+  if (provider.type === 'anthropic' || provider.type === 'gemini') return []
   if (provider.type !== 'ollama' && !provider.apiKey.trim()) return []
   if (provider.type === 'ollama' && provider.models.length === 0) return []
 
@@ -171,11 +171,11 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     key: 'gemini',
     name: 'Google Gemini',
     category: 'international',
-    type: 'openai-compatible',
-    baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    models: ['gemini-2.5-pro', 'gemini-2.5-flash'],
+    type: 'gemini',
+    baseURL: 'https://generativelanguage.googleapis.com/v1beta',
+    models: ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.0-flash'],
     badgeColor: '#4285f4',
-    hint: 'Google AI Studio 官方 OpenAI 兼容端点'
+    hint: 'Google Gemini 原生协议（支持思考过程、多模态与工具调用，可配网络代理直连）'
   },
   {
     key: 'openrouter',

@@ -1,4 +1,5 @@
 import { formatFriendlyError } from '../utils/errorMessages'
+import { safePublicFetch } from './urlSafety'
 
 export interface WebSearchResultItem {
   title: string
@@ -101,23 +102,14 @@ function parseDuckDuckGoHtml(html: string, limit: number): WebSearchResultItem[]
 }
 
 async function fetchWithTimeout(url: string, timeoutMs = 10000): Promise<string> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: {
-        'User-Agent': USER_AGENT,
-        'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8'
-      }
-    })
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`)
+  const { text } = await safePublicFetch(url, {
+    timeoutMs,
+    headers: {
+      'User-Agent': USER_AGENT,
+      'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8'
     }
-    return await res.text()
-  } finally {
-    clearTimeout(timer)
-  }
+  })
+  return text
 }
 
 /**

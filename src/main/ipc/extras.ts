@@ -10,19 +10,33 @@ import type {
   ImageGenerateInput,
   ImageGenerateResult,
   LocalFileEntry,
+  LocalGpuConfig,
+  LocalHardwareInfo,
+  LocalPortDiagnosticsReport,
+  NetworkProxyConfig,
   PermissionMode,
+  PortCheckResult,
+  ProxyTestResult,
   SystemPaths,
   WebDavActionResult,
   WebDavConfig
 } from '../../types'
+import { probeLocalHardware, pullOllamaModel } from '../hardware'
 import { createOpenAIClient, formatOpenAIError } from '../openaiClient'
+import { checkLocalPort, scanLocalServicesAndProxies } from '../portTools'
+import { applyElectronProxyConfig, proxiedFetch, testProxyConnection } from '../proxy'
+import type { SelectionAssistantController } from '../selectionAssistant'
 import {
   getDesktopBehaviorConfig,
+  getLocalGpuConfig,
   getPermissionMode,
   getProviderById,
+  getProxyConfig,
   getWebDavConfig,
   isDpapiEncryptionAvailable,
   saveDesktopBehaviorConfig,
+  saveLocalGpuConfig,
+  saveProxyConfig,
   saveWebDavConfig,
   setPermissionMode
 } from '../store'
@@ -32,12 +46,23 @@ import {
   getUserDocumentsPath,
   readRichDocument
 } from '../tools'
+import { assertSafePublicHttpUrl } from '../urlSafety'
 import type { TrayController } from '../tray'
 
 let activeTrayController: TrayController | null = null
+let activeSelectionController: SelectionAssistantController | null = null
+let sendToMainChatHandler: ((prompt: string) => void) | null = null
 
 export function bindTrayController(controller: TrayController | null): void {
   activeTrayController = controller
+}
+
+export function bindSelectionAssistant(
+  controller: SelectionAssistantController | null,
+  onSendToMainChat: ((prompt: string) => void) | null
+): void {
+  activeSelectionController = controller
+  sendToMainChatHandler = onSendToMainChat
 }
 
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif'])
@@ -152,18 +177,101 @@ export function registerExtrasIpcHandlers(): void {
     (
       _event,
       config: DesktopBehaviorConfig
-    ): { config: DesktopBehaviorConfig; shortcutOk: boolean; shortcutError?: string } => {
+    ): {
+      config: DesktopBehaviorConfig
+      shortcutOk: boolean
+      shortcutError?: string
+      selectionShortcutOk?: boolean
+      selectionShortcutError?: string
+    } => {
       const saved = saveDesktopBehaviorConfig(config)
       const res = activeTrayController
-        ? activeTrayController.updateShortcut(saved.globalShortcut)
-        : { ok: true }
+        ? activeTrayController.updateShortcuts(
+            saved.globalShortcut,
+            saved.selectionEnabled !== false,
+            saved.selectionShortcut ?? 'Alt+Q'
+          )
+        : { ok: true, selectionOk: true }
       return {
         config: saved,
         shortcutOk: res.ok,
-        shortcutError: res.error
+        shortcutError: res.error,
+        selectionShortcutOk: res.selectionOk,
+        selectionShortcutError: res.selectionError
       }
     }
   )
+
+  ipcMain.handle('network:getProxyConfig', (): NetworkProxyConfig => getProxyConfig())
+
+  ipcMain.handle(
+    'network:saveProxyConfig',
+    async (_event, config: NetworkProxyConfig): Promise<NetworkProxyConfig> => {
+      const saved = saveProxyConfig(config)
+      await applyElectronProxyConfig(saved)
+      return saved
+    }
+  )
+
+  ipcMain.handle(
+    'network:testProxy',
+    async (_event, config: NetworkProxyConfig): Promise<ProxyTestResult> => {
+      return await testProxyConnection(config)
+    }
+  )
+
+  ipcMain.handle(
+    'network:scanLocalPorts',
+    async (): Promise<LocalPortDiagnosticsReport> => {
+      return await scanLocalServicesAndProxies()
+    }
+  )
+
+  ipcMain.handle(
+    'network:checkPort',
+    async (_event, port: number, host?: string): Promise<PortCheckResult> => {
+      return await checkLocalPort(port, host)
+    }
+  )
+
+  ipcMain.handle(
+    'hardware:getInfo',
+    async (_event, forceRefresh?: boolean): Promise<LocalHardwareInfo> => {
+      return await probeLocalHardware(Boolean(forceRefresh))
+    }
+  )
+
+  ipcMain.handle('hardware:getGpuConfig', (): LocalGpuConfig => getLocalGpuConfig())
+
+  ipcMain.handle(
+    'hardware:saveGpuConfig',
+    (_event, config: LocalGpuConfig): LocalGpuConfig => saveLocalGpuConfig(config)
+  )
+
+  ipcMain.handle(
+    'hardware:pullOllamaModel',
+    async (_event, modelName: string): Promise<{ ok: boolean; message: string }> => {
+      return await pullOllamaModel(modelName)
+    }
+  )
+
+  ipcMain.handle('selection:open', async (_event, sampleText?: string): Promise<boolean> => {
+    if (!activeSelectionController) return false
+    return await activeSelectionController.triggerCaptureAndOpen(sampleText)
+  })
+
+  ipcMain.handle('selection:close', (): boolean => {
+    activeSelectionController?.hide()
+    return true
+  })
+
+  ipcMain.handle('selection:sendToChat', (_event, prompt: string): boolean => {
+    const trimmed = (prompt || '').trim()
+    if (!trimmed) return false
+    activeSelectionController?.hide()
+    sendToMainChatHandler?.(trimmed)
+    return true
+  })
 
   ipcMain.handle('window:setTitleBarTheme', (event, isDark: boolean): void => {
     const win = BrowserWindow.fromWebContents(event.sender)
@@ -386,7 +494,8 @@ export function registerExtrasIpcHandlers(): void {
         if (first?.b64_json) {
           imgBuffer = Buffer.from(first.b64_json, 'base64')
         } else if (first?.url) {
-          const fetched = await fetch(first.url)
+          await assertSafePublicHttpUrl(first.url)
+          const fetched = await proxiedFetch(first.url)
           if (!fetched.ok) throw new Error(`下载生成图片失败：HTTP ${fetched.status}`)
           imgBuffer = Buffer.from(await fetched.arrayBuffer())
         }
@@ -446,8 +555,14 @@ export function registerExtrasIpcHandlers(): void {
   ipcMain.handle('images:delete', async (_event, id: string): Promise<boolean> => {
     const items = await readImageIndex()
     const target = items.find((i) => i.id === id)
-    if (target) {
-      await fs.unlink(target.filePath).catch(() => {})
+    if (target?.filePath) {
+      // 安全边界：仅允许删除生成图目录内的文件，防止 index.json 被篡改导致任意文件删除
+      const imgDir = path.resolve(getGeneratedImagesDir())
+      const resolvedTarget = path.resolve(target.filePath)
+      const rel = path.relative(imgDir, resolvedTarget)
+      if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+        await fs.unlink(resolvedTarget).catch(() => {})
+      }
     }
     const remaining = items.filter((i) => i.id !== id)
     await writeImageIndex(remaining)
@@ -477,6 +592,10 @@ export function registerExtrasIpcHandlers(): void {
       filters: [{ name: 'JSON 备份文件', extensions: ['json'] }]
     })
     if (res.canceled || res.filePaths.length === 0) return null
+    const stat = await fs.stat(res.filePaths[0])
+    if (stat.size > 50 * 1024 * 1024) {
+      throw new Error('备份文件体积超过 50 MB 上限，拒绝导入以防内存溢出。')
+    }
     return await fs.readFile(res.filePaths[0], 'utf-8')
   })
 
@@ -491,7 +610,7 @@ export function registerExtrasIpcHandlers(): void {
     async (_event, config: WebDavConfig): Promise<WebDavActionResult> => {
       if (!config.url.trim()) return { ok: false, message: '请先填写 WebDAV 服务器地址。' }
       try {
-        const res = await fetch(config.url.trim(), {
+        const res = await proxiedFetch(config.url.trim(), {
           method: 'PROPFIND',
           headers: {
             ...buildBasicAuthHeader(config),
@@ -516,12 +635,12 @@ export function registerExtrasIpcHandlers(): void {
         const targetUrl = buildWebDavUrl(config)
         const dirUrl = targetUrl.slice(0, targetUrl.lastIndexOf('/'))
         if (dirUrl && dirUrl !== config.url.replace(/\/+$/, '')) {
-          await fetch(dirUrl, {
+          await proxiedFetch(dirUrl, {
             method: 'MKCOL',
             headers: buildBasicAuthHeader(config)
           }).catch(() => {})
         }
-        const res = await fetch(targetUrl, {
+        const res = await proxiedFetch(targetUrl, {
           method: 'PUT',
           headers: {
             ...buildBasicAuthHeader(config),
@@ -545,7 +664,7 @@ export function registerExtrasIpcHandlers(): void {
       if (!config.url.trim()) return { ok: false, message: '请先填写 WebDAV 服务器地址。' }
       try {
         const targetUrl = buildWebDavUrl(config)
-        const res = await fetch(targetUrl, {
+        const res = await proxiedFetch(targetUrl, {
           method: 'GET',
           headers: buildBasicAuthHeader(config)
         })
